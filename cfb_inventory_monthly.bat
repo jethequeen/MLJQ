@@ -8,4 +8,7 @@ cd /d "%~dp0"
 if not exist "%~dp0reports" mkdir "%~dp0reports"
 echo ---- cfb_inventory %date% %time% ---->> "%~dp0reports\cfb_inventory.log"
 %PY% -m sortpack.cfb_inventory --store --post --prev-month>> "%~dp0reports\cfb_inventory.log" 2>&1
+rem The Netlify site (boxoffice-quebec) reads the portals itself for Alfred; only the
+rem "en preparation" stock (sets at home, not yet at CFB) has to come from this laptop.
+%PY% -m sortpack.untreated --push --prev-month>> "%~dp0reports\cfb_inventory.log" 2>&1
 echo done %date% %time%>> "%~dp0reports\cfb_inventory.log"

@@ -234,6 +234,13 @@ CFB_INVENTORY_VENDORS = [
     {"vendor": "MLJQ", "fin_col": 23, "sommaire": True, "untreated": True},   # W — MLJQ
 ]
 
+# Le site Netlify (projet boxoffice-quebec) lit maintenant lui-meme les rapports batch de
+# CFB/UFB a la fin du mois et les sert a Alfred. La seule chose qu'il ne peut pas calculer,
+# c'est le non traite (il faut la base locale et le cache BrickStore) : on le lui pousse ici
+# (`python -m sortpack.untreated --push`). Le jeton est l'INGEST_TOKEN du site, garde dans la
+# base locale (`--set-token`) ou dans la variable d'environnement MLJQ_NETLIFY_TOKEN.
+NETLIFY_EN_PREPARATION_URL = "https://boxofficequebec.netlify.app/api/inventaireEnPreparation"
+
 # --- Value history (our own SQLite) ------------------------------------------
 # We do NOT duplicate BrickStore's catalog — the blob IS the catalog DB and we query
 # it live. This SQLite only stores what the blob can't: dated snapshots of set values

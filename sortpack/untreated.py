@@ -112,9 +112,76 @@ def report(log=print):
     return total, pieces, rows
 
 
+_TOKEN_META = "netlify_ingest_token"
+
+
+def _netlify_token():
+    """L'INGEST_TOKEN du site : celui garde par `--set-token`, sinon MLJQ_NETLIFY_TOKEN."""
+    import os
+    from .history import HistoryDB
+    h = HistoryDB()
+    try:
+        stored = h.get_meta(_TOKEN_META)
+    finally:
+        h.close()
+    return stored or os.environ.get("MLJQ_NETLIFY_TOKEN")
+
+
+def set_token(token):
+    from .history import HistoryDB
+    h = HistoryDB()
+    try:
+        h.set_meta(_TOKEN_META, (token or "").strip())
+    finally:
+        h.close()
+
+
+def push(date=None, log=print):
+    """Envoie le non traité au site Netlify, qui l'ajoute au total MLJQ servi à Alfred.
+    `date` (yyyy-mm-dd) = la date que la valeur représente : la fin du mois fermé pour le
+    passage du 1er, aujourd'hui par défaut. Retourne la réponse JSON du site."""
+    import json
+    import urllib.request
+    token = _netlify_token()
+    if not token:
+        raise RuntimeError("aucun jeton Netlify — lance `python -m sortpack.untreated "
+                           "--set-token` (ou définis MLJQ_NETLIFY_TOKEN).")
+    total, pieces, _rows = value()
+    payload = {"value": total, "pieces": pieces,
+               "date": date or datetime.date.today().isoformat()}
+    req = urllib.request.Request(
+        config.NETLIFY_EN_PREPARATION_URL, data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        reply = json.loads(resp.read().decode("utf-8", "replace"))
+    log("Non traité envoyé au site (au %s) : %.2f $ · %d pièces"
+        % (payload["date"], total, pieces))
+    return reply
+
+
 def main():
+    import argparse
+    import getpass
     import sys
     sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description="Inventaire non traité (chez nous, pas encore au portail).")
+    ap.add_argument("--push", action="store_true", help="envoyer la valeur au site Netlify")
+    ap.add_argument("--prev-month", action="store_true",
+                    help="avec --push : la valeur représente la fin du mois précédent")
+    ap.add_argument("--set-token", action="store_true",
+                    help="enregistrer l'INGEST_TOKEN du site (demandé sans écho)")
+    args = ap.parse_args()
+    if args.set_token:
+        set_token(getpass.getpass("INGEST_TOKEN du site Netlify : "))
+        print("Jeton enregistré.")
+        return
+    if args.push:
+        date = None
+        if args.prev_month:
+            from .cfb_inventory import _prev_month_str, _last_day_of_month
+            date = _last_day_of_month(_prev_month_str())
+        push(date=date)
+        return
     report()
 
 
