@@ -162,10 +162,26 @@ def run(post=False, costco_feed=True, log=print):
         + (f", {ps['new']} nouveau(x) (dossiers CFB créés)" if ps["new"] else "") + ".")
 
     log("Rafraîchissement des rabais Amazon (Brickset, headless)…")
-    from . import amazon          # tire `requests` : seulement quand on scrape vraiment
-    amz = amazon.fetch()
-    hist.snapshot_amazon(amz, date)
-    log(f"  {len(amz)} offres Amazon.")
+    # Comme pour Costco, une panne d'Amazon ne fait pas tomber le rapport. Et une liste vide
+    # n'est pas un succes : Brickset repond 200 avec 0 offre (depuis 2026-11-05), et le
+    # classement reprend alors le dernier scrape non vide. On le dit plutot que de le taire.
+    amz = []
+    amz_error = None
+    try:
+        from . import amazon      # tire `requests` : seulement quand on scrape vraiment
+        amz = amazon.fetch()
+        hist.snapshot_amazon(amz, date)
+        log(f"  {len(amz)} offres Amazon.")
+    except Exception as e:
+        amz_error = str(e)[:120]
+        log(f"  ⚠ Amazon ignoré (erreur : {amz_error})")
+    if not amz:
+        last = hist.feed_last_date("amazon_price")
+        cause = amz_error or "Brickset ne liste aucune offre"
+        warnings.append(f"Prix Amazon figés au {last or '?'} ({cause}) — vérifiez chaque "
+                        f"prix Amazon avant d'acheter.")
+        warning = "  ·  ".join(warnings)
+        log(f"  ⚠ {warnings[-1]}")
 
     n_cos = 0
     if costco_feed:

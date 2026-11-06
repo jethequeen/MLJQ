@@ -95,7 +95,11 @@ def _resolve_bundle(model_texts, title, is_set):
             bonus.append(c)
     parts = re.split(r"(?i)\bbonus\b", title or "", maxsplit=1)
     if len(parts) > 1:                         # numbers after "Bonus" in the title
-        for c in re.findall(r"\b(\d{4,7})\b", parts[1]):
+        nums = re.findall(r"\b(\d{4,7})\b", parts[1])
+        # "Bonus LEGO Technic 1966 Ford GT40 MKII Race Car 42223" : 1966 est une annee, mais
+        # aussi un vrai numero de set (Car Repair Shop, 1985). Un numero long l'emporte.
+        nums = [c for c in nums if len(c) >= 5] or nums
+        for c in nums:
             if (is_set is None or is_set(c)) and c != main and c not in bonus:
                 bonus.append(c)
     return main, bonus

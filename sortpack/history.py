@@ -516,6 +516,10 @@ class HistoryDB:
     def costco_latest(self):
         return self._feed_latest("costco_price")
 
+    def feed_last_date(self, table):
+        """Date (yyyy-mm-dd) of the most recent scrape stored in a feed table, or None."""
+        return self._conn.execute(f"SELECT MAX(scrape_date) FROM {table}").fetchone()[0]
+
     def _feed_latest(self, table):
         """(set_id, theme, price_cad, discount, url, bonus) rows from the most recent
         scrape of a feed table. Empty list if never scraped."""

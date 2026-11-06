@@ -1080,8 +1080,9 @@ Trois changements dans `sortpack/buylist.py`, **sans toucher aux règles de vale
 prix** — le classement par efficacité du capital, `ROI_FLOOR`, `REALIZATION_RATE`,
 `MONTHLY_BUDGET_CAD`, `BUDGET_FLEX` et `STANDOUT_ROI` restent exactement ce qu'ils sont :
 
-- **le nombre d'exemplaires dépend du magasin** : **×10 chez Costco, ×9 chez Amazon**.
-  Aujourd'hui `config.TARGET_QTY_PER_SET = 10` est un chiffre unique appliqué partout
+- **le nombre d'exemplaires dépend du magasin** : **×10 chez Costco, ×9 chez Amazon**
+  (Amazon est passé à **×3** en novembre 2026 : il limite maintenant les comptes d'affaires,
+  et la limite varie selon le set). Aujourd'hui `config.TARGET_QTY_PER_SET = 10` est un chiffre unique appliqué partout
   (`rank()` : `qty=copies, lot_cost=cost*copies`). Il faut deux valeurs, choisies d'après
   `Candidate.source` (`"amazon"` / `"costco"`) ;
 - **compter les pièces** : pièces d'un achat = pièces du set × exemplaires. Le compte par
