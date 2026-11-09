@@ -456,6 +456,7 @@ correspondent un à un à ceux d'`appscript/` :
 | `Code.js` | `appscript/SortPack_mobile.gs` |
 | `page.html` | `appscript/SortPack_mobile_page.html` |
 | `Livraisons.js` | `appscript/SortPack_deliveries.gs` |
+| `Factures.js` | `appscript/SortPack_invoices.gs` — factures CFB/UFB du mois (Bino + MLJQ), un seul courriel ; déclencheur `checkInvoices` aux 10 min, installé par `installInvoiceTrigger` |
 
 **Répondre à « est-ce que c'est en ligne ? »** — `clasp list-deployments` donne le numéro de
 version servi, puis on tire CETTE version dans un dossier jetable et on la compare :
