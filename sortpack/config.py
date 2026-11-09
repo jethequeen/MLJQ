@@ -109,6 +109,17 @@ CATALOG_STALE_DAYS = 14
 # BrickStore price fetch, so this is a floor: it fires only if you haven't touched prices
 # at all in that window.)
 PRICEGUIDE_STALE_DAYS = 30
+# ... and warn when more than this share of the lots we are about to buy is older than
+# that, or has no price. Measured per price (pg.updated), not on the file's date.
+PRICE_STALE_MAX_SHARE = 0.10
+# Nightly refresh through BrickStore's own MCP server (sortpack/pricerefresh.py).
+BRICKSTORE_EXE = r"C:\Program Files\BrickStore\brickstore.exe"
+BRICKSTORE_MCP_PORT = 45111
+PRICE_REFRESH_BATCH = 500           # BrickLink's maximum per request
+PRICE_REFRESH_MAX_LOTS = 5000       # per night; the ~21,000 feed lots then take 5 nights
+PRICE_REFRESH_MIN_AGE_DAYS = 15     # BrickStore ignores anything under its 14-day interval
+PRICE_REFRESH_STALL = 45            # seconds without a date moving before giving up a batch
+PRICE_REFRESH_START_TIMEOUT = 120   # seconds for BrickStore to start and open its server
 # A set only clears the safety floor as a candidate if we can price this fraction of
 # its lots (avoids garbage from sets with lots of price-less parts).
 MIN_COVERAGE = 0.90

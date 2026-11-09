@@ -122,3 +122,29 @@ elle qui expliquait un écart de 104 contre 96 qu'on a d'abord imputé au portag
 
 Garde la largeur de travail à ~1100 px. Les seuils sont réglés pour cette échelle, et la
 taille de cellule de la grille de fond (55 px) en dépend directement.
+
+## Le fond de session (`segLearnBg`)
+
+Depuis le 2026-11-07, on peut photographier la surface **vide** une fois par session
+(« 📐 Photographier le fond » dans l'écran de cataloguage). `segLearnBg` y mesure le grain de
+la surface — de combien luminance et teinte s'écartent de leur fond local quand il n'y a rien
+dessus — **par tranche de luminosité** et **zone par zone** (carrés de 40 px), et
+`segBoxes(rgba, w, h, fond)` place ses seuils juste au-dessus. Sans fond, `segBoxes` est
+inchangé au pixel (le banc ci-dessus le vérifie).
+
+Photos dans `photos/fond/` (téléphone, pleine résolution) : `152202` gris vide, `152207`,
+`152224`, `152241` pièces sur ce gris ; `152300` table noire texturée vide, `152309`, `152337`
+pièces dessus. Mesuré :
+
+| | sans fond | avec fond |
+|---|---|---|
+| table noire vide | 14 fausses pièces | 0 |
+| table noire, 13 pièces (`152309`) | 27 | 13 (+1 au bord) |
+| gris vide | 0 | 0 |
+| gris, `152241` | 41 | 42 (2 gris foncé de plus, une plaque recollée) |
+| « fond » qui porte 41 pièces | — | refusé (il en voit 33) |
+
+Trois choix, chacun mesuré : la passe 1 garde les seuils d'origine (sinon le fond local
+prend la couleur des pièces) ; les seuils peuvent descendre à 60 % des valeurs d'origine sur
+une surface lisse ; le grain se prend zone par zone pour qu'une pièce oubliée ne s'apprenne
+pas comme du grain.

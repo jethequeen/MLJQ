@@ -296,6 +296,12 @@ def _batch_snapshot():
             row["conso_groups"] = int(cs["groups"])
         except Exception:
             pass
+        try:
+            st = _b.status(name)
+            row["pieces"] = int(st["pieces"])
+            row["full"] = bool(st["full"])
+        except Exception:
+            pass
         out.append(row)
     return out
 

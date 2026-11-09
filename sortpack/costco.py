@@ -14,6 +14,7 @@ request (DevTools → the /catalog/search call → request headers).
 """
 
 import re
+import ssl
 import json
 import uuid
 import urllib.request
@@ -105,6 +106,18 @@ def _resolve_bundle(model_texts, title, is_set):
     return main, bonus
 
 
+def _ssl_context():
+    """Les certificats de certifi, plutot que ceux de Windows. L'API de Costco remonte a la
+    racine Starfield G2, absente du magasin Windows tant qu'un navigateur Microsoft ne l'y a
+    pas fait entrer ; Python ne la telecharge pas, et echoue avec CERTIFICATE_VERIFY_FAILED.
+    certifi arrive avec `requests` ; sans lui, on retombe sur le comportement par defaut."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return None
+
+
 def _post(offset, page_size, timeout):
     body = {
         "visitorId": uuid.uuid4().hex, "query": "", "pageSize": page_size,
@@ -119,7 +132,7 @@ def _post(offset, page_size, timeout):
     }
     req = urllib.request.Request(API_URL, data=json.dumps(body).encode("utf-8"),
                                  headers=_HEADERS, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

@@ -118,7 +118,9 @@
            pointer-events:none; display:none; border-radius:2px; }
   /* La vignette d'une découpe, à l'exacte proportion de la découpe : sans ça la boîte de
      Brickognize dessinée dessus tomberait à côté, décalée par les bandes de l'object-fit. */
-  .cw{ position:relative; flex:none; background:var(--bg); border-radius:7px;
+  /* display:block : un <span> en ligne IGNORE width/height, et la découpe s'affichait à sa
+     taille réelle (jusqu'à 200 px), écrasant le nom de la pièce à zéro. */
+  .cw{ position:relative; display:block; flex:none; background:var(--bg); border-radius:7px;
        overflow:hidden; }
   .cw img{ width:100%; height:100%; display:block; }
   .cw .bb{ position:absolute; border:1.5px solid #16a34a; box-sizing:border-box;
@@ -130,11 +132,19 @@
   .thb .x{ position:absolute; top:-6px; right:-6px; background:var(--card);
            border:1px solid var(--line); border-radius:999px; width:18px; height:18px;
            font-size:9px; line-height:16px; color:var(--mute); padding:0; }
-  .thz{ border:0; background:none; padding:0; line-height:0; }
+  .thz{ border:0; background:none; padding:0; line-height:0; position:relative; flex:none;
+        width:46px; height:46px; display:flex; align-items:center; justify-content:center; }
+  /* ×N en pastille SUR la découpe : en colonne à part, il volait 25 px au nom. */
+  .thz .xn{ position:absolute; right:-5px; bottom:-5px; margin:0; background:var(--accent);
+            color:#fff; font-size:10.5px; line-height:1; padding:2px 4px; border-radius:999px; }
+  .thumbrow .thz{ width:auto; height:auto; }
+  .find .ft .pc{ display:inline; font-weight:750; margin:0 5px 0 0; font-size:11px; }
+  .find .ft .pc.good{ color:var(--green); } .find .ft .pc.mid{ color:var(--orange); }
+  .find .ft .pc.bad{ color:#dc2626; }
   /* L'image du catalogue, à côté de la découpe : la comparaison se fait d'un coup d'œil. */
   .cat{ width:54px; height:54px; object-fit:contain; flex:none; }
-  .find .ft.sm{ font-size:11.5px; font-weight:650; }
-  .find .ft.sm span{ font-size:10px; font-weight:500; line-height:1.3; }
+  .find .ft.sm{ font-size:13px; font-weight:650; }
+  .find .ft.sm span{ font-size:11px; font-weight:500; line-height:1.3; }
   .qty.ok{ color:var(--mute); }
   .qty.ok.on{ color:var(--green); }
   /* La découpe en grand : 46 px ne suffisent pas à juger d'une pièce, et c'est EXACTEMENT
@@ -146,7 +156,25 @@
   .cropzoom .bb{ position:absolute; border:2px solid #16a34a; box-sizing:border-box; }
   .cropzoom .cap{ position:absolute; left:0; right:0; bottom:-30px; text-align:center;
                   color:#fff; font-size:12px; }
-  .find{ display:flex; align-items:center; gap:10px; padding:9px 0;
+  .fondrow{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:10px;
+            font-size:12px; color:var(--green); font-weight:650; }
+  .fondrow label, .fondrow button{ border:0; background:none; padding:0; font-size:12px;
+            font-weight:650; color:var(--accent); text-decoration:underline; cursor:pointer;
+            -webkit-appearance:none; appearance:none; }
+  .fondrow.off{ color:var(--mute); font-weight:500; }
+  .fondrow.off label{ font-size:13px; text-decoration:none; padding:7px 11px;
+            border:1.5px solid var(--accent); border-radius:9px; }
+  .fondrow.off span{ flex-basis:100%; line-height:1.35; }
+  .camview{ position:fixed; inset:0; z-index:30; background:#000; display:flex;
+            flex-direction:column; }
+  .camview video{ flex:1; min-height:0; width:100%; object-fit:contain; background:#000; }
+  .camtip{ position:absolute; top:10px; left:0; right:0; text-align:center; color:#fff;
+           font-size:12px; text-shadow:0 1px 3px #000; }
+  .cambar{ display:flex; gap:9px; align-items:center; padding:12px 14px 18px;
+           background:#111; }
+  .cambar select{ flex:1; min-width:0; font-size:13px; padding:9px; border-radius:10px; }
+  .cambar .act{ flex:none; padding:10px 16px; }
+  .find{ display:flex; align-items:center; gap:8px; padding:9px 0;
          border-top:1px solid var(--line); }
   .find > img{ width:46px; height:46px; object-fit:contain; border-radius:7px;
                background:var(--bg); flex:none; }
@@ -529,7 +557,7 @@
     var h = '<div class="card">';
     h += '<div class="row1">';
     h += '<span class="rank'+(alt?' alt':'')+'">'+(r.rank||'·')+'</span>';
-    h += '<img class="thumb" src="'+imgUrl(r.number)+'" onerror="this.style.visibility=&quot;hidden&quot;">';
+    h += '<img class="thumb" src="'+imgUrl(r.number)+'" onerror="imgFail(this)">';
     h += '<div class="name">'+esc(r.name)+'<span class="sub" style="display:block">'
        + esc(r.number) + (r.year ? ' · '+esc(r.year) : '')
        + ' · ' + esc((r.source||'').charAt(0).toUpperCase()+(r.source||'').slice(1)) + '</span></div>';
@@ -844,7 +872,7 @@
            + (r.batch ? ' · envoi ' + esc(r.batch) : '') + '</p>';
       }
       h += '<div class="card"><div class="hrow">'
-         + '<img src="' + imgUrl(r.number) + '" onerror="this.style.visibility=&quot;hidden&quot;">'
+         + '<img src="' + imgUrl(r.number) + '" onerror="imgFail(this)">'
          + '<div class="hname">' + esc(r.name || r.set_id)
          + '<span>' + esc(r.number) + (r.batch ? ' · envoi ' + esc(r.batch) : '') + '</span></div>'
          + '<div class="hqty">×' + nfmt(r.qty) + '</div>'
@@ -965,7 +993,7 @@
     if(s.phase === 'En attente de fermeture du batch')
       return {label:'En attente de fermeture', cls:'amber', chips:false};
     // Acheté, encore chez le transporteur. La phase tombe toute seule au courriel de
-    // livraison (sortpack/deliveries.py) — rien à faire à la main.
+    // livraison (sortpack/deliveries.py) ; la carte offre de vérifier sans attendre l'heure.
     if(s.phase === 'En attente de livraison')
       return {label:'En attente de livraison', cls:'slate', chips:false};
     // Avant tout : les sachets des N boites sont-ils repartis en piles par numero ? Il faut
@@ -1031,7 +1059,7 @@
       // cataloguage par photo y met un bouton : elle s'ouvre maintenant aussi pour lui.
       var tap = st.chips || s.base !== 'Cataloguer' || s.cat_ready;
       html += '<div class="row1'+(tap ? ' tap' : '')+'" data-toggle="1">';
-      html += '<img class="thumb" src="'+imgUrl(s.number)+'" onerror="this.style.visibility=&quot;hidden&quot;">';
+      html += '<img class="thumb" src="'+imgUrl(s.number)+'" onerror="imgFail(this)">';
       html += '<div class="name">'+esc(s.name)+'</div>';
       html += '<span class="pill '+st.cls+'">'+esc(st.label)+'</span>';
       if(tap) html += '<span class="caret">'+(opened?'⌃':'⌄')+'</span>';
@@ -1048,6 +1076,12 @@
         }
         html += '</div>';
         if(PANEL.key===s.key) html += panelHtml(s);
+      }
+      // La boîte est là, mais le scan horaire n'est pas encore passé : on le lance tout de
+      // suite. Directement sur la carte : c'est le seul geste possible à cette phase.
+      if(s.phase === 'En attente de livraison'){
+        html += '<div class="acts"><button class="act" data-act="check_mail">'
+             + 'Vérifier les courriels</button></div>';
       }
       // Le seul chemin pour sortir de « Séparer les sacs » : ce bouton. Il ne choisit
       // aucune phase — il note le travail physique, le reste se déduit des fichiers.
@@ -1106,6 +1140,22 @@
       return html;
   }
 
+  /** Lance le scan Gmail tout de suite. Le téléphone ne décide rien : il range ce que dit la
+   *  boîte dans deliveries.json, et c'est le PC qui apparie et fait tomber la phase à sa
+   *  prochaine passe (une minute au plus). D'où le rechargement différé. */
+  var MAIL_RELOAD_MS = 75000;
+  function checkMail(btn){
+    btn.disabled = true;
+    btn.textContent = 'Vérification…';
+    google.script.run.withSuccessHandler(function(r){
+      if(!r || !r.ok){ toast('Échec de la vérification'); load(true); return; }
+      toast('Courriels lus — le PC met à jour d’ici une minute');
+      setTimeout(function(){ load(true); }, MAIL_RELOAD_MS);
+    }).withFailureHandler(function(e){
+      toast('Échec : ' + e.message); load(true);
+    }).scanDeliveries();
+  }
+
   function wireCards(app){
     app.querySelectorAll('.card').forEach(function(card){
       var key = card.getAttribute('data-key');
@@ -1126,6 +1176,7 @@
           // « Ouverture terminée » n'est pas une demande au PC : c'est une phase, écrite tout
           // de suite dans le registre partagé. Le PC enchaîne ensuite de lui-même.
           if(a === 'separated') return finishSeparating(key, btn);
+          if(a === 'check_mail') return checkMail(btn);
           queueAction(key, a);
         });
       });
@@ -1244,7 +1295,7 @@
         html += '<div class="thumbs">';
         mine.forEach(function(s){
           html += '<img src="' + imgUrl(s.number)
-                + '" onerror="this.style.visibility=&quot;hidden&quot;">';
+                + '" onerror="imgFail(this)">';
         });
         html += '</div>';
       }
@@ -1330,9 +1381,51 @@
             + '<button class="act solid' + (ok ? '' : ' off') + '" data-bact="batch_cfb"'
             + (ok ? '' : ' disabled') + '>Construire le CFB</button></div>';
       html += batchCmdHtml(b);
+      // Fermer se decide aussi ici : c'est sur cet ecran qu'on voit des sets attendre la
+      // fermeture, et la liste d'achat ne nomme que l'envoi qu'elle cherche a remplir.
+      if(!b.closed){
+        html += '<div class="acts"><button class="act" data-closeenvoi="1">'
+              + 'Fermer l&#39;envoi</button></div>';
+      }
     }
     html += '</div>';
     return html;
+  }
+
+  function confirmCloseEnvoi(b){
+    var q = String.fromCharCode(39);
+    var msg = (b.full === false
+      ? '<b>⚠ Il n' + q + 'est PAS complet'
+        + (b.pieces ? ' (' + nfmt(b.pieces) + ' pièces)' : '') + '.</b> Le fermer veut dire '
+        + 'que tu renonces à le remplir.'
+      : 'Plus aucun set ne pourra y être ajouté.')
+      + '<br><br>Le PC écrira les remarques à son prochain passage, puis le tri pourra '
+      + 'commencer.';
+    askConfirm('Fermer l' + q + 'envoi ' + esc(b.name) + ' ?', msg, 'Oui, fermer',
+               function(){ doCloseEnvoi(b.name); });
+  }
+  function doCloseEnvoi(name){
+    google.script.run.withSuccessHandler(function(r){
+      if(r && r.ok){
+        CLOSED[name] = true;
+        markEnvoiClosed();
+        toast(r.changed ? 'Envoi ' + name + ' fermé' : 'Envoi ' + name + ' était déjà fermé');
+        render();
+      } else {
+        toast('Refusé : ' + ((r && r.error) || '?'));
+      }
+    }).withFailureHandler(function(e){
+      toast('Échec : ' + e.message);
+    }).closeBatch(name, true);
+  }
+  /** Le registre a raison, tout de suite : l'index du PC garde `batch_open` jusqu'a son
+   *  prochain passage, et la pastille reviendrait a « En attente de fermeture » d'ici la. */
+  function markEnvoiClosed(){
+    BATCHES.forEach(function(b){ if(CLOSED[b.name]) b.closed = true; });
+    SETS.forEach(function(s){
+      var b = BATCHES.filter(function(x){ return x.name === s.batch; })[0];
+      if(b && b.closed) s.batch_open = false;
+    });
   }
 
   function renderEnvoi(app, name){
@@ -1363,6 +1456,8 @@
         queueBatchAction(name, btn.getAttribute('data-bact'));
       });
     });
+    var closeBtn = app.querySelector('[data-closeenvoi]');
+    if(closeBtn) closeBtn.addEventListener('click', function(){ confirmCloseEnvoi(b); });
     var q = app.querySelector('#envq');
     if(q){
       q.addEventListener('input', function(){
@@ -1529,13 +1624,46 @@
     var t = (o.type || 'P') + 'T';
     var col = (o.color_id !== undefined && o.color_id !== '') ? o.color_id
             : String(o.key||'').split('|')[1] || 0;
-    return 'https://img.bricklink.com/ItemImage/'+t+'/'+col+'/'+encodeURIComponent(o.id)+'.t1.png';
+    var bl = 'https://img.bricklink.com/ItemImage/'+t+'/'+col+'/'+encodeURIComponent(o.id)+'.t1.png';
+    // BrickLink down (maintenance): after a few misses, start straight at Rebrickable so
+    // each thumbnail doesn't wait for BrickLink's redirect to fail first.
+    var rb = (IMG_BL_FAILS >= 5) ? rbImg(bl) : '';
+    return rb || bl;
   }
+
+  // BrickLink colour id -> LDraw colour id, which is Rebrickable's numbering. Read from
+  // BrickStore's catalogue (first i32 of each COL record's 104-byte tail), 2026-11-07.
+  var BL2LD = {1:15,2:19,3:14,4:25,5:4,6:2,7:1,8:6,9:7,10:8,11:0,12:47,13:40,14:33,15:43,16:42,17:36,18:38,19:46,20:34,21:334,22:383,23:13,24:22,25:12,26:100,27:216,28:92,29:366,31:462,32:121,33:18,34:27,35:120,36:10,37:74,38:17,39:3,40:11,41:118,42:73,43:110,44:20,46:21,47:5,48:378,49:503,50:37,51:52,52:61,54:373,55:379,56:77,57:60,58:335,59:320,60:79,61:142,62:9,63:272,64:62,65:82,66:135,67:80,68:484,69:28,70:81,71:26,72:313,73:112,74:41,76:115,77:148,78:137,80:288,82:63,83:183,84:134,85:72,86:71,87:232,88:70,89:85,90:78,91:86,93:69,94:351,95:315,96:68,98:57,99:151,100:114,101:117,102:129,103:226,104:29,105:212,106:450,107:45,108:35,109:23,110:191,111:132,113:39,114:44,115:297,116:75,118:294,119:150,120:308,121:54,122:64,123:30001,124:30032,125:30002,126:30040,127:31000,128:30003,129:30010,130:30033,131:30054,132:30009,133:30005,134:30004,135:30012,136:30039,137:30035,138:30006,139:30015,140:30007,141:30014,142:30034,143:31001,144:30038,145:30011,146:30008,147:30037,148:30016,149:30000,150:84,151:133,152:323,153:321,154:31,155:330,156:322,157:30,158:326,159:329,160:509,161:180,162:302,163:339,164:231,167:402,168:423,169:422,170:376,171:10015,172:225,173:424,174:89,175:430,210:30082,211:30083,212:30084,213:30085,214:30086,215:30087,216:30088,217:30089,218:30090,219:30091,220:353,221:285,222:341,223:362,224:364,225:128,226:227,227:218,228:360,229:363,230:365,231:123,232:10366,233:367,234:284,235:189,236:368,238:178,239:179,240:370,241:371,244:83,245:219,246:220,248:510,249:346,250:300,251:10375,252:176,253:186,254:185,255:187};
+  var IMG_BL_FAILS = 0;
+
+  /** Rebrickable's render of the same part+colour, from a BrickLink thumbnail URL. Parts
+   *  only (no minifig/set art there). Rebrickable has no render for some moulds (3023,
+   *  4304…): those still end up hidden. */
+  function rbImg(src){
+    var m = /img\.bricklink\.com\/ItemImage\/PT\/(\d+)\/(.+)\.t1\.png$/.exec(src || '');
+    if(!m || BL2LD[m[1]] === undefined) return '';
+    return 'https://cdn.rebrickable.com/media/thumbs/parts/ldraw/'+BL2LD[m[1]]+'/'+m[2]+'.png/85x85p.png';
+  }
+  function blFromRb(src){
+    var m = /rebrickable\.com\/media\/thumbs\/parts\/ldraw\/(\d+)\/(.+)\.png\/85x85p\.png$/.exec(src || '');
+    if(!m) return '';
+    for(var k in BL2LD) if(String(BL2LD[k]) === m[1]) return 'https://img.bricklink.com/ItemImage/PT/'+k+'/'+m[2]+'.t1.png';
+    return '';
+  }
+  /** One image failed: try the other source once, then hide (as before). */
+  window.imgFail = function(el){
+    if(el.getAttribute('data-alt')){ el.style.visibility = 'hidden'; return; }
+    el.setAttribute('data-alt', '1');
+    var src = el.getAttribute('src') || '', alt = '';
+    if(src.indexOf('img.bricklink.com') >= 0){ IMG_BL_FAILS++; alt = rbImg(src); }
+    else if(src.indexOf('rebrickable.com') >= 0){ alt = blFromRb(src); }
+    if(alt) el.src = alt; else el.style.visibility = 'hidden';
+  };
   function imgTag(o, cls){
     // not loading="lazy": every state change re-renders the list, which restarts a lazy
     // load before it finishes. These thumbnails are 3-8 KB and the lists are short.
     return '<img class="'+cls+'" src="'+partImg(o)
-         + '" onerror="this.style.visibility=&quot;hidden&quot;">';
+         + '" onerror="imgFail(this)">';
   }
 
   function openPanel(key, bag){
@@ -2316,7 +2444,7 @@
                 + Math.abs(c2[i] / ls - g2[i] / bl);
           dc[i] = s / 3;
       }
-      return { dl: dl, dc: dc };
+      return { dl: dl, dc: dc, bl: bgl };
   }
 
   /* --- morphologie binaire carree, separable, en O(n) par ligne --------------------- */
@@ -2581,7 +2709,95 @@
   }
 
   /* --- API ------------------------------------------------------------------------- */
-  function segBoxes(rgba, w, h) {
+  /* --- Le fond de SESSION ---------------------------------------------------------------
+     Une photo de la surface VIDE, prise une fois en debut de session, mesure son grain : de
+     combien sa luminance et sa teinte s'ecartent de leur fond local quand il n'y a RIEN dessus.
+     Les seuils se placent alors juste au-dessus de ce grain, au lieu d'etre fixes. Mesure du
+     2026-11-07 : un gris lisse ne bouge que de +-7 %, une table noire texturee de +-45 % ; le
+     seuil fixe de 14 % y voyait 14 pieces sur la table vide.
+     Jamais SOUS les seuils par defaut : une surface tres lisse ne doit pas rendre le decoupage
+     plus nerveux qu'aujourd'hui, le banc d'origine a ete regle sur ces valeurs. */
+  var SEG_BG_Q = 0.999;        /* quantile du grain de la surface vide */
+  var SEG_BG_MARGIN = 1.15;    /* marge au-dessus de ce grain */
+  /* Le grain depend de la LUMINOSITE du fond : dans le sombre, la teinte et l'ecart relatif
+     de luminance sont tres bruites (on divise par un petit nombre) ; dans une tache de
+     lumiere ils sont propres. Un seuil unique pris sur le pire cas rendait aveugle aux pieces
+     posees dans la lumiere (mesure : 4 pieces lime perdues sur la table noire). On apprend
+     donc un seuil par tranche de luminance du fond, interpole entre les tranches. */
+  var SEG_BG_EDGES = [0, 18, 30, 45, 65, 90, 120, 155, 195, 256];
+  /* Une surface LISSE peut descendre sous les seuils d'origine, jusqu'a 60 % d'eux : sur le
+     gris, ca rattrape des pieces gris fonce et recolle une plaque coupee en deux, sans faire
+     naitre une seule fausse piece des ombres (mesure 2026-11-07). Plus bas, on n'a rien pour
+     le valider. */
+  var SEG_BG_FLOOR = 0.6;
+  function segQuant(arr, n, p) {
+      /* tri NUMERIQUE natif d'un Float32Array : dix fois plus rapide qu'un tri de tableau
+         avec comparateur, et c'est lui qui fait la duree de l'apprentissage du fond */
+      var a = Float32Array.from(arr.length === n ? arr : arr.slice(0, n)).sort();
+      return a[Math.min(n - 1, Math.max(0, Math.floor(p * (n - 1))))];
+  }
+  /* Le grain se mesure ZONE PAR ZONE (carres de 40 px) : son quantile haut dans chaque zone,
+     puis la valeur que depassent seulement 10 % des zones. Une texture est partout, une piece
+     oubliee sur la surface n'est que dans quelques zones : elle ne pese donc presque rien.
+     Mesure : appris pixel par pixel, un « fond » portant 41 pieces les avalait comme du grain
+     et ne voyait plus rien ; appris par zones, il en voit 33 et se fait refuser. Sur les fonds
+     vides, les seuils et les pieces trouvees restent les memes. */
+  var SEG_BG_CELL = 40, SEG_BG_CELL_Q = 0.999, SEG_BG_ACROSS = 0.9;
+  function segLearnBg(rgba, w, h) {
+      var dev = segDevTwoPass(rgba, w, h, SEG_UP, SEG_DOWN, SEG_DC).dev;
+      var nb = SEG_BG_EDGES.length - 1, C = SEG_BG_CELL, b, i;
+      var cu = [], cd = [], cc = [];
+      for (b = 0; b < nb; b++) { cu.push([]); cd.push([]); cc.push([]); }
+      var gx = Math.ceil(w / C), gy = Math.ceil(h / C);
+      for (var cy = 0; cy < gy; cy++) for (var cx = 0; cx < gx; cx++) {
+          var per = []; for (b = 0; b < nb; b++) per.push({ dl: [], dc: [] });
+          for (var y = cy * C; y < Math.min(h, cy * C + C); y++) for (var x = cx * C; x < Math.min(w, cx * C + C); x++) {
+              i = y * w + x; var l = dev.bl[i];
+              for (b = 0; b < nb - 1 && l >= SEG_BG_EDGES[b + 1]; b++);
+              per[b].dl.push(dev.dl[i]); per[b].dc.push(dev.dc[i]);
+          }
+          for (b = 0; b < nb; b++) {
+              var n = per[b].dl.length; if (n < C * C * 0.25) continue;
+              cu[b].push(segQuant(per[b].dl, n, SEG_BG_CELL_Q));
+              cd[b].push(-segQuant(per[b].dl, n, 1 - SEG_BG_CELL_Q));
+              cc[b].push(segQuant(per[b].dc, n, SEG_BG_CELL_Q));
+          }
+      }
+      var up = [], down = [], dc = [], ok = [];
+      for (b = 0; b < nb; b++) {
+          var m = cu[b].length; ok.push(m >= 6);
+          if (!ok[b]) { up.push(null); down.push(null); dc.push(null); continue; }
+          up.push(Math.max(SEG_UP * SEG_BG_FLOOR, segQuant(cu[b], m, SEG_BG_ACROSS) * SEG_BG_MARGIN));
+          down.push(Math.min(0.85, Math.max(SEG_DOWN * SEG_BG_FLOOR, segQuant(cd[b], m, SEG_BG_ACROSS) * SEG_BG_MARGIN)));
+          dc.push(Math.max(SEG_DC * SEG_BG_FLOOR, segQuant(cc[b], m, SEG_BG_ACROSS) * SEG_BG_MARGIN));
+      }
+      function fill(arr, dflt) {
+          for (var j = 0; j < nb; j++) if (arr[j] === null) {
+              var best = null, bd = 99;
+              for (var q = 0; q < nb; q++) if (ok[q] && Math.abs(q - j) < bd) { bd = Math.abs(q - j); best = arr[q]; }
+              arr[j] = best === null ? dflt : best;
+          }
+          return arr;
+      }
+      return { up: fill(up, SEG_UP), down: fill(down, SEG_DOWN), dc: fill(dc, SEG_DC) };
+  }
+  /* Seuil d'un pixel selon la luminance de SON fond local, interpole entre centres de tranche */
+  function segBgTable(arr) {
+      var t = new Float32Array(256), nb = arr.length, c = [];
+      for (var b = 0; b < nb; b++) c.push((SEG_BG_EDGES[b] + SEG_BG_EDGES[b + 1]) / 2);
+      for (var v = 0; v < 256; v++) {
+          if (v <= c[0]) { t[v] = arr[0]; continue; }
+          if (v >= c[nb - 1]) { t[v] = arr[nb - 1]; continue; }
+          for (b = 0; b < nb - 1 && v > c[b + 1]; b++);
+          var f = (v - c[b]) / (c[b + 1] - c[b]);
+          t[v] = arr[b] + f * (arr[b + 1] - arr[b]);
+      }
+      return t;
+  }
+
+  function segDevTwoPass(rgba, w, h, tUp, tDown, tDc) {
+      /* tUp/tDown/tDc : un nombre (seuil fixe) ou une table de 256 indexee par la luminance
+         du fond local (fond de session) */
       var np = w * h, i;
       var R = new Float32Array(np), G = new Float32Array(np), B = new Float32Array(np);
       var lum = new Float32Array(np);
@@ -2592,14 +2808,40 @@
       }
       var ch = [R, G, B];
       var dev = segDeviation(ch, lum, w, h, null);          /* passe 1 : fond sur tout */
+      /* La passe 1 ne fait qu'ECARTER du calcul du fond ce qui pourrait etre une piece : elle
+         garde donc toujours les seuils d'origine, sensibles. Lui donner les seuils releves du
+         fond de session y laissait les pieces, et le fond local prenait leur couleur (mesure :
+         un quart de rond lime, fond calcule a 134 au lieu de 58, piece perdue). Ecarter trop
+         de fond ne coute rien : la grille se rabat sur ses voisines. */
       var keep = new Uint8Array(np);
-      for (i = 0; i < np; i++)
-          keep[i] = (dev.dl[i] < SEG_UP && dev.dl[i] > -SEG_DOWN && dev.dc[i] < SEG_DC) ? 1 : 0;
+      segMarkPieces(dev, np, SEG_UP, SEG_DOWN, SEG_DC, keep, true);
       dev = segDeviation(ch, lum, w, h, keep);              /* passe 2 : fond sans les pieces */
+      return { dev: dev };
+  }
+  /* out[i] = 1 si le pixel s'ecarte du fond (invert : 1 s'il N'en s'ecarte PAS) */
+  function segMarkPieces(dev, np, tUp, tDown, tDc, out, invert) {
+      var tab = typeof tUp !== 'number', i;
+      for (i = 0; i < np; i++) {
+          var u = tUp, d = tDown, c = tDc;
+          if (tab) {
+              var l = dev.bl[i] | 0; if (l < 0) l = 0; else if (l > 255) l = 255;
+              u = tUp[l]; d = tDown[l]; c = tDc[l];
+          }
+          /* les deux tests gardent EXACTEMENT les inegalites d'origine (strictes des deux
+             cotes) : sans fond de session, le decoupage doit rester identique au pixel */
+          if (invert) out[i] = (dev.dl[i] < u && dev.dl[i] > -d && dev.dc[i] < c) ? 1 : 0;
+          else out[i] = (dev.dl[i] > u || dev.dl[i] < -d || dev.dc[i] > c) ? 1 : 0;
+      }
+  }
+
+  function segBoxes(rgba, w, h, bg) {
+      var np = w * h, i;
+      var tUp = SEG_UP, tDown = SEG_DOWN, tDc = SEG_DC;
+      if (bg) { tUp = segBgTable(bg.up); tDown = segBgTable(bg.down); tDc = segBgTable(bg.dc); }
+      var dev = segDevTwoPass(rgba, w, h, tUp, tDown, tDc).dev;
 
       var mask = new Uint8Array(np);
-      for (i = 0; i < np; i++)
-          mask[i] = (dev.dl[i] > SEG_UP || dev.dl[i] < -SEG_DOWN || dev.dc[i] > SEG_DC) ? 1 : 0;
+      segMarkPieces(dev, np, tUp, tDown, tDc, mask, false);
       mask = segOpen(mask, w, h, SEG_OPEN_K);
       mask = segClose(mask, w, h, SEG_CLOSE_K);
       mask = segFillHoles(mask, w, h);
@@ -2645,7 +2887,7 @@
       return boxes;
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { segBoxes: segBoxes };
+if (typeof module !== "undefined" && module.exports) module.exports = { segBoxes: segBoxes };
 
 
   function catOverlay(){
@@ -2874,6 +3116,215 @@
     render();
   }
 
+  /* ---- Webcam (PC) ----------------------------------------------------------------------
+   *  Sur un ordinateur, <input capture> n'ouvre qu'un sélecteur de fichier. Une webcam
+   *  éclairée au-dessus du plan de travail fait pourtant de meilleures photos qu'un
+   *  téléphone tenu à bout de bras : on l'ouvre en direct, et l'image capturée entre dans
+   *  catShot exactement comme une photo du téléphone.
+   *
+   *  L'aperçu vit HORS de #app : render() réécrit #app à chaque changement d'état, ce qui
+   *  détruirait la <video> et couperait le flux. On ne l'offre qu'avec un pointeur fin
+   *  (souris) — sur le téléphone, son propre appareil photo est meilleur. */
+  var CAM = {stream:null, el:null, dev:''};
+  var CAM_KEY = 'sortpack.camDevice';
+
+  function camAvailable(){
+    try{
+      return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+          && window.matchMedia && window.matchMedia('(pointer:fine)').matches;
+    }catch(e){ return false; }
+  }
+  function camStop(){
+    if(CAM.stream) CAM.stream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
+    CAM.stream = null;
+  }
+  function camClose(){
+    camStop();
+    if(CAM.el && CAM.el.parentNode) CAM.el.parentNode.removeChild(CAM.el);
+    CAM.el = null;
+  }
+  /** La webcam ajoutée plutôt que celle du portable : un choix déjà fait gagne, sinon une
+   *  caméra dont le nom ne dit pas « intégrée » / « HD WebCam » (celle de l'écran). */
+  function camPick(devs){
+    var saved = '';
+    try{ saved = localStorage.getItem(CAM_KEY) || ''; }catch(e){}
+    if(saved && devs.some(function(d){ return d.deviceId === saved; })) return saved;
+    var ext = devs.filter(function(d){
+      return !/integrated|int[ée]gr|hd webcam|facetime|front/i.test(d.label || ''); });
+    return (ext[0] || devs[0] || {}).deviceId || '';
+  }
+  function camStart(devId){
+    camStop();
+    var v = CAM.el && CAM.el.querySelector('video');
+    var c = {width:{ideal:3840}, height:{ideal:2160}};
+    if(devId) c.deviceId = {exact:devId};
+    return navigator.mediaDevices.getUserMedia({video:c, audio:false}).then(function(s){
+      CAM.stream = s;
+      var tr = s.getVideoTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+      CAM.dev = st.deviceId || devId || '';
+      if(v){ v.srcObject = s; v.play().catch(function(){}); }
+      return navigator.mediaDevices.enumerateDevices();
+    }).then(function(all){
+      var devs = all.filter(function(d){ return d.kind === 'videoinput'; });
+      var sel = CAM.el && CAM.el.querySelector('select');
+      if(sel){
+        sel.innerHTML = devs.map(function(d, i){
+          return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === CAM.dev ? ' selected' : '')
+               + '>' + esc(d.label || ('Caméra ' + (i + 1))) + '</option>'; }).join('');
+        sel.style.display = devs.length > 1 ? '' : 'none';
+      }
+      return devs;
+    });
+  }
+  /** Dans Apps Script, la page vit dans un iframe (googleusercontent) qui n'a PAS
+   *  allow="camera" : getUserMedia y est refusé quoi qu'on autorise dans Chrome — vérifié
+   *  le 2026-11-07. Une fenêtre ouverte par la page a la même origine mais n'est pas dans
+   *  ce cadre : la caméra y marche, et la photo revient ici par window.opener. */
+  function camFramed(){
+    try{ return window.self !== window.top; }catch(e){ return true; }
+  }
+  window.__camShot = function(dataUrl){
+    try{
+      var bin = atob(String(dataUrl).split(',')[1] || ''), n = bin.length, u = new Uint8Array(n);
+      for(var i = 0; i < n; i++) u[i] = bin.charCodeAt(i);
+      catShot(new Blob([u], {type:'image/jpeg'}));
+    }catch(e){ toast('⚠ photo de la webcam illisible : ' + e.message); }
+  };
+  function camPopup(){
+    var w = window.open('', 'sortpack_cam', 'width=1100,height=820');
+    if(!w){ toast('⚠ Fenêtre bloquée — autorise les fenêtres pop-up pour ce site.'); return; }
+    var css = 'html,body{margin:0;height:100%;background:#000;font:14px system-ui,sans-serif}'
+      + 'body{display:flex;flex-direction:column}'
+      + 'video{flex:1;min-height:0;width:100%;object-fit:contain}'
+      + '#bar{display:flex;gap:9px;align-items:center;padding:12px 14px;background:#111}'
+      + 'select{flex:1;min-width:0;font-size:14px;padding:9px;border-radius:10px}'
+      + 'button{font-size:15px;font-weight:650;padding:11px 18px;border-radius:10px;border:0}'
+      + '#snap{background:#2563eb;color:#fff}'
+      + '#msg{position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;'
+      + 'text-shadow:0 1px 3px #000}';
+    // Le script de la fenêtre est autonome : il ne touche à la page que par __camShot.
+    var js = '(' + function(KEY){
+      var v = document.querySelector('video'), sel = document.querySelector('select'),
+          msg = document.getElementById('msg'), stream = null, cur = '';
+      function stop(){ if(stream) stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+      function start(id){
+        stop();
+        var c = {width:{ideal:3840}, height:{ideal:2160}};
+        if(id) c.deviceId = {exact:id};
+        return navigator.mediaDevices.getUserMedia({video:c, audio:false}).then(function(s){
+          stream = s; v.srcObject = s; v.play().catch(function(){});
+          var st = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings() : {};
+          cur = st.deviceId || id || '';
+          return navigator.mediaDevices.enumerateDevices();
+        }).then(function(all){
+          var devs = all.filter(function(d){ return d.kind === 'videoinput'; });
+          sel.innerHTML = '';
+          devs.forEach(function(d, i){
+            var o = document.createElement('option');
+            o.value = d.deviceId; o.textContent = d.label || ('Caméra ' + (i + 1));
+            o.selected = d.deviceId === cur; sel.appendChild(o);
+          });
+          sel.style.display = devs.length > 1 ? '' : 'none';
+          return devs;
+        });
+      }
+      function pick(devs){
+        var saved = ''; try{ saved = localStorage.getItem(KEY) || ''; }catch(e){}
+        if(saved && devs.some(function(d){ return d.deviceId === saved; })) return saved;
+        var ext = devs.filter(function(d){
+          return !/integrated|int[ée]gr|hd webcam|facetime|front/i.test(d.label || ''); });
+        return (ext[0] || devs[0] || {}).deviceId || '';
+      }
+      function fail(e){
+        var n = (e && e.name) || '';
+        msg.textContent = n === 'NotAllowedError' ? 'Caméra refusée — autorise-la (icône de la barre d’adresse), puis rouvre.'
+          : n === 'NotReadableError' ? 'Caméra occupée par une autre application (Caméra, Teams…).'
+          : n === 'NotFoundError' ? 'Aucune caméra trouvée.'
+          : 'Webcam indisponible : ' + ((e && e.message) || n);
+      }
+      sel.onchange = function(){ try{ localStorage.setItem(KEY, sel.value); }catch(e){} start(sel.value).catch(fail); };
+      document.getElementById('x').onclick = function(){ stop(); window.close(); };
+      window.addEventListener('beforeunload', stop);
+      document.getElementById('snap').onclick = function(){
+        if(!v.videoWidth){ msg.textContent = 'La caméra démarre encore…'; return; }
+        var cv = document.createElement('canvas');
+        cv.width = v.videoWidth; cv.height = v.videoHeight;
+        cv.getContext('2d').drawImage(v, 0, 0);
+        var url = cv.toDataURL('image/jpeg', 0.92);
+        try{ window.opener.__camShot(url); }
+        catch(e){ msg.textContent = 'La page Sort & Pack est fermée — rouvre la webcam depuis elle.'; return; }
+        stop(); window.close();
+      };
+      var saved = ''; try{ saved = localStorage.getItem(KEY) || ''; }catch(e){}
+      start(saved).catch(function(e){ if(saved) return start(''); throw e; })
+        .then(function(devs){ var w = pick(devs || []); if(w && w !== cur) return start(w); })
+        .catch(fail);
+    }.toString() + ')(' + JSON.stringify(CAM_KEY) + ');';
+    w.document.open();
+    w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+      + '<title>Webcam — Sort & Pack</title><style>' + css + '</style></head><body>'
+      + '<video autoplay playsinline muted></video>'
+      + '<div id="msg">Pièces bien séparées, sur un fond uni.</div>'
+      + '<div id="bar"><select></select><button id="x">Fermer</button>'
+      + '<button id="snap">📸 Capturer</button></div>'
+      + '<script>' + js + '<\/script></body></html>');
+    w.document.close();
+    try{ w.focus(); }catch(e){}
+  }
+
+  function camOpen(){
+    if(camFramed()){ camPopup(); return; }
+    camClose();
+    var el = document.createElement('div');
+    el.className = 'camview';
+    el.innerHTML = '<video autoplay playsinline muted></video>'
+      + '<div class="camtip">Pièces bien séparées, sur un fond uni.</div>'
+      + '<div class="cambar"><select></select>'
+      + '<button class="act" data-cam-x="1">Fermer</button>'
+      + '<button class="act solid" data-cam-snap="1">📸 Capturer</button></div>';
+    document.body.appendChild(el);
+    CAM.el = el;
+    el.querySelector('[data-cam-x]').addEventListener('click', camClose);
+    el.querySelector('select').addEventListener('change', function(){
+      var id = this.value;
+      try{ localStorage.setItem(CAM_KEY, id); }catch(e){}
+      camStart(id).catch(camFail);
+    });
+    el.querySelector('[data-cam-snap]').addEventListener('click', camSnap);
+    // Premier lancement sans deviceId : c'est l'autorisation qui donne accès aux NOMS des
+    // caméras. Ensuite seulement on sait laquelle est la webcam ajoutée, et on bascule.
+    var saved = '';
+    try{ saved = localStorage.getItem(CAM_KEY) || ''; }catch(e){}
+    camStart(saved).catch(function(e){
+      if(saved && e && e.name === 'OverconstrainedError') return camStart('');
+      throw e;
+    }).then(function(devs){
+      var want = camPick(devs || []);
+      if(want && want !== CAM.dev) return camStart(want);
+    }).catch(camFail);
+  }
+  function camFail(e){
+    var n = (e && e.name) || '';
+    var msg = n === 'NotAllowedError'
+      ? 'Caméra refusée — autorise-la dans le navigateur (icône de la barre d’adresse).'
+      : n === 'NotFoundError' ? 'Aucune caméra trouvée.'
+      : n === 'NotReadableError' ? 'Caméra occupée par une autre application (Caméra, Teams…).'
+      : 'Webcam indisponible : ' + ((e && e.message) || n || 'erreur');
+    camClose();
+    toast('⚠ ' + msg);
+  }
+  function camSnap(){
+    var v = CAM.el && CAM.el.querySelector('video');
+    if(!v || !v.videoWidth){ toast('La caméra démarre encore…'); return; }
+    var cv = document.createElement('canvas');
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
+    cv.getContext('2d').drawImage(v, 0, 0);
+    cv.toBlob(function(b){
+      camClose();
+      if(b) catShot(b); else toast('⚠ capture illisible');
+    }, 'image/jpeg', 0.92);
+  }
+
   function catShot(file){
     CAT.stage = 'working'; CAT.busy = 'Analyse de la photo…'; CAT.finds = []; render();
     var done = function(bmp){
@@ -2890,7 +3341,8 @@
       try{
         var sm = catDownscale(bmp);
         CAT.work = {w:sm.w, h:sm.h};
-        CAT.boxes = segBoxes(sm.rgba, sm.w, sm.h);
+        var fond = fondGet();
+        CAT.boxes = segBoxes(sm.rgba, sm.w, sm.h, fond ? fond.th : undefined);
         if(!CAT.boxes.length){
           CAT.stage = 'idle'; CAT.busy = '';
           toast('Aucune pièce détectée — fond trop proche de la couleur des pièces ?');
@@ -2903,20 +3355,71 @@
         CAT.stage = 'idle'; CAT.busy = ''; toast('Découpage impossible : ' + e.message); render();
       }
     };
-    // `imageOrientation` : sans ça une photo prise en portrait arrive couchée, et chaque
-    // découpe partirait tournée de 90° chez Brickognize.
+    catDecode(file, done, function(){ CAT.stage = 'idle'; toast('Photo illisible'); render(); });
+  }
+
+  /** Une photo → une image, dans le bon sens. `imageOrientation` : sans ça une photo prise
+   *  en portrait arrive couchée, et chaque découpe partirait tournée de 90° chez Brickognize. */
+  function catDecode(file, done, fail){
     if(window.createImageBitmap){
       createImageBitmap(file, {imageOrientation:'from-image'}).then(done).catch(function(){
-        createImageBitmap(file).then(done).catch(function(e){
-          CAT.stage = 'idle'; toast('Photo illisible'); render();
-        });
+        createImageBitmap(file).then(done).catch(fail);
       });
     } else {
       var img = new Image();
       img.onload = function(){ done(img); };
-      img.onerror = function(){ CAT.stage = 'idle'; toast('Photo illisible'); render(); };
+      img.onerror = fail;
       img.src = URL.createObjectURL(file);
     }
+  }
+
+  /* ---- Le fond de SESSION -----------------------------------------------------------------
+   *  Une photo de la surface VIDE, une fois par session : le découpage y mesure le grain de
+   *  la surface (texture, reflets, ombre) et règle ses seuils dessus, par niveau de lumière.
+   *  Mesuré le 2026-11-07 : sur une table noire texturée, la surface vide donnait 14 fausses
+   *  pièces ; avec son fond, 0, sans en perdre une vraie. Sur un gris lisse, deux pièces gris
+   *  foncé de plus. Seuls les seuils sont gardés (quelques nombres), pas l'image.
+   *  Il périme après FOND_MAX_H heures : l'éclairage d'hier n'est pas celui d'aujourd'hui. */
+  var FOND_KEY = 'sortpack.fond';
+  var FOND_MAX_H = 12;
+  function fondGet(){
+    try{
+      var f = JSON.parse(localStorage.getItem(FOND_KEY) || 'null');
+      if(f && f.th && (Date.now() - f.at) < FOND_MAX_H * 3600e3) return f;
+    }catch(e){}
+    return null;
+  }
+  function fondForget(){ try{ localStorage.removeItem(FOND_KEY); }catch(e){} render(); }
+  function fondAge(f){
+    var m = Math.round((Date.now() - f.at) / 60000);
+    return m < 1 ? 'à l’instant' : m < 60 ? 'il y a ' + m + ' min'
+         : 'il y a ' + Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
+  }
+  function fondLearn(file){
+    CAT.stage = 'working'; CAT.busy = 'Lecture du fond…'; render();
+    catDecode(file, function(bmp){
+      setTimeout(function(){
+        try{
+          var sm = catDownscale(bmp);
+          var th = segLearnBg(sm.rgba, sm.w, sm.h);
+          // Le fond doit être VIDE : s'il porte déjà des pièces, il les apprendrait comme du
+          // grain, et ne les verrait plus ensuite. On le vérifie avec ses propres seuils.
+          var left = segBoxes(sm.rgba, sm.w, sm.h, th).filter(function(b){ return !b.edge; });
+          if(bmp.close) try{ bmp.close(); }catch(e){}
+          if(left.length > 2){
+            CAT.stage = 'idle'; CAT.busy = ''; render();
+            toast('⚠ Le fond n’est pas vide (' + left.length + ' objets) — retire tout et reprends-le');
+            return;
+          }
+          try{ localStorage.setItem(FOND_KEY, JSON.stringify({th:th, at:Date.now()})); }
+          catch(e){ toast('⚠ fond non mémorisé : ' + e.message); }
+          CAT.stage = 'idle'; CAT.busy = ''; render();
+          toast('📐 Fond appris — les photos de la session s’y règlent');
+        }catch(e){
+          CAT.stage = 'idle'; CAT.busy = ''; toast('Fond illisible : ' + e.message); render();
+        }
+      }, 0);
+    }, function(){ CAT.stage = 'idle'; CAT.busy = ''; toast('Photo du fond illisible'); render(); });
   }
 
   /** La découpe à envoyer, prise dans la PLEINE RÉSOLUTION : les boîtes sont en pixels de
@@ -3341,10 +3844,9 @@
     // La vignette montrée est celle de la découpe la plus faible : c'est celle qui mérite
     // l'œil, et elle porte la boîte de Brickognize. Les autres s'ouvrent avec la ligne.
     // Elle se touche pour s'agrandir — 46 px ne suffisent pas à juger d'une pièce.
-    h += '<button class="thz" data-zoom="' + g.weak.i + '">' + catThumb(g.weak) + '</button>';
-    if(g.members.length > 1){
-      h += '<span class="xn">×' + g.members.length + '</span>';
-    }
+    h += '<button class="thz" data-zoom="' + g.weak.i + '">' + catThumb(g.weak)
+       + (g.members.length > 1 ? '<span class="xn">×' + g.members.length + '</span>' : '')
+       + '</button>';
     if(g.lot){
       var l = g.lot, p = g.weak.pick, pc = Math.round(p.si * 100);
       var cls = p.si >= SURE_ITEM ? 'good' : (p.si >= 0.4 ? 'mid' : 'bad');
@@ -3360,16 +3862,17 @@
       // ressemblent pas. Le nom passe donc en petit, et l'id de pièce disparaît — il ne sert
       // à rien à l'œil, et il prenait la place de la couleur.
       h += '<img class="cat" src="' + partImg({type:l.type, color_id:l.color, id:l.id})
-         + '" onerror="this.style.visibility=&quot;hidden&quot;">';
+         + '" onerror="imgFail(this)">';
       // Plus de couleur en toutes lettres : elle commençait chaque ligne et elle a toujours
       // été juste — c'est l'image du catalogue, qui est de la bonne couleur, qui la dit.
-      h += '<button class="ft sm" data-gcand="' + esc(g.gid) + '">' + esc(l.name || l.id)
-         + (note.length ? '<span>' + esc(note.join(' · ')) + '</span>' : '')
-         + '</button>';
       // Validé : un crochet, pas « 100 % ». La note est celle de Brickognize, et la réécrire
       // à 100 laisserait croire que la machine était sûre alors que c'est l'œil qui a tranché.
-      h += g.ok ? '<span class="sc good">✓</span>'
-                : '<span class="sc ' + cls + '">' + pc + '%</span>';
+      // Le score vit SOUS le nom, en tête de la ligne de notes : en colonne à part, il
+      // prenait la largeur dont le nom a besoin sur un téléphone.
+      var pcHtml = g.ok ? '<b class="pc good">✓</b>' : '<b class="pc ' + cls + '">' + pc + ' %</b>';
+      h += '<button class="ft sm" data-gcand="' + esc(g.gid) + '">' + esc(l.name || l.id)
+         + '<span>' + pcHtml + esc(note.join(' · ')) + '</span>'
+         + '</button>';
       h += '<span class="vstep"><button data-gmore="' + esc(g.gid) + '">+</button><b>'
          + g.qty + '</b><button data-gless="' + esc(g.gid) + '">−</button></span>';
       h += '<span class="vact">'
@@ -3403,7 +3906,7 @@
         h += '<button class="cand' + (on ? ' on' : '') + '" data-gpick="' + esc(g.gid)
            + '~' + i + '">'
            + '<img src="' + partImg({type:p.lot.type, color_id:p.lot.color, id:p.lot.id})
-           + '" onerror="this.style.visibility=&quot;hidden&quot;">'
+           + '" onerror="imgFail(this)">'
            + '<span class="ct">' + esc(p.lot.name || p.lot.id)
            + '<span>' + esc(p.lot.color_name || '') + ' · reste ' + catAvail(p.lot.k, g.weak)
            + (p.deduced ? ' · seule couleur au set' : '') + '</span></span>'
@@ -3422,7 +3925,7 @@
         hits.slice(0, 12).forEach(function(li){
           h += '<button class="cand" data-gman="' + esc(g.gid) + '~' + esc(li.k) + '">'
              + '<img src="' + partImg({type:li.type, color_id:li.color, id:li.id})
-             + '" onerror="this.style.visibility=&quot;hidden&quot;">'
+             + '" onerror="imgFail(this)">'
              + '<span class="ct">' + esc(li.name || li.id) + '<span>'
              + esc(li.color_name || '') + ' · reste ' + catAvail(li.k, g.weak)
              + '</span></span></button>';
@@ -3437,7 +3940,7 @@
     var h = '<button class="cback" data-cat-back="1">‹ Retour</button>';
     h += '<div class="card">';
     h += '<div class="row1"><img class="thumb" src="' + imgUrl(CAT.number)
-       + '" onerror="this.style.visibility=&quot;hidden&quot;">'
+       + '" onerror="imgFail(this)">'
        + '<div class="name">' + esc(CAT.name) + '<span class="hint2">Cataloguage par photo'
        + (CAT.bag ? ' — sac ' + esc(CAT.bag) : '') + '</span></div></div>';
 
@@ -3539,9 +4042,24 @@
       h += '<input type="file" id="catfile" accept="image/*" capture="environment" '
          + 'style="position:absolute;width:0;height:0;opacity:0">';
       h += '<div class="acts"><label class="act solid" for="catfile" '
-         + 'style="text-align:center">📷 Prendre une photo</label></div>';
+         + 'style="text-align:center">📷 Prendre une photo</label>'
+         + (camAvailable() ? '<button class="act solid" data-cat-cam="1">🎥 Webcam</button>' : '')
+         + '</div>';
       h += '<div class="hint">Une dizaine de pièces, bien séparées, sur un fond uni qui '
          + 'contraste. Elles ne doivent pas se toucher.</div>';
+      // Le fond de session : discret quand il est là, proposé quand il manque.
+      var fond = fondGet();
+      h += '<input type="file" id="catbgfile" accept="image/*" capture="environment" '
+         + 'style="position:absolute;width:0;height:0;opacity:0">';
+      if(fond){
+        h += '<div class="fondrow">📐 Fond appris ' + fondAge(fond)
+           + '<label for="catbgfile">Nouveau fond</label>'
+           + '<button data-fond-x="1">Oublier</button></div>';
+      } else {
+        h += '<div class="fondrow off"><label for="catbgfile">📐 Photographier le fond</label>'
+           + '<span>une fois par session : la surface VIDE, sous ton éclairage. Le découpage '
+           + 's’y règle — texture, reflets, ombre.</span></div>';
+      }
     }
 
     if(CAT.stage === 'idle' && catPieces()){
@@ -3587,7 +4105,7 @@
         var l = CAT.lots[k];
         h += '<div class="find"><img src="'
            + partImg({type:l.type || 'P', color_id:l.color, id:l.id})
-           + '" onerror="this.style.visibility=&quot;hidden&quot;">'
+           + '" onerror="imgFail(this)">'
            + '<div class="ft">' + esc(l.name || l.id) + '<span>' + esc(l.color_name || '')
            + ' · ' + esc(l.id) + '</span></div>'
            + '<span class="qty"><button data-lless="' + esc(k) + '">−</button><b>' + l.qty
@@ -3607,6 +4125,15 @@
       if(f.files && f.files[0]) catShot(f.files[0]);
       f.value = '';
     });
+    app.querySelectorAll('[data-cat-cam]').forEach(function(b){
+      b.addEventListener('click', camOpen); });
+    var fb = app.querySelector('#catbgfile');
+    if(fb) fb.addEventListener('change', function(){
+      if(fb.files && fb.files[0]) fondLearn(fb.files[0]);
+      fb.value = '';
+    });
+    app.querySelectorAll('[data-fond-x]').forEach(function(b){
+      b.addEventListener('click', fondForget); });
     app.querySelectorAll('[data-cat-back]').forEach(function(b){
       b.addEventListener('click', closeCat); });
     app.querySelectorAll('[data-cat-retry]').forEach(function(b){
@@ -3772,6 +4299,7 @@
     google.script.run.withSuccessHandler(function(data){
       SETS = data.sets || [];
       BATCHES = data.batches || [];
+      markEnvoiClosed();
       // L'etat optimiste n'a plus lieu d'etre des que la vraie commande est dans la file.
       BATCHES.forEach(function(b){
         ['batch_check','batch_cfb'].forEach(function(a){

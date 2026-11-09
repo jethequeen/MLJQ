@@ -54,6 +54,17 @@ Buy-report economics (fee, USD→CAD, tax handling, budget, ROI floor) live in
 CFB fee; purchase tax is excluded (recovered as input tax credits). **All amounts
 shown are CAD** (the DB stores USD; display converts at `USD_TO_CAD`).
 
+### Fresh prices
+
+The price guide is BrickStore's local cache, one per machine, and it only holds what
+BrickStore last downloaded. `python value.py refresh-prices` asks BrickStore for the lots
+of the current feed through its local MCP server (Settings > AI > "Enable MCP server"),
+best-ranked sets first, then lots with no price, then the oldest: up to 5,000 lots a pass.
+BrickStore downloads them itself and writes its own cache. `refresh_prices.bat` runs it, and
+`install_prices_task.ps1` schedules it nightly on the machine that produces the report.
+
+The buy report warns from each price's own date (`pg.updated`), not the cache file's date.
+
 ### Ranked buy list
 
 ```
@@ -1268,8 +1279,8 @@ seul au courriel de livraison.
 ### Deux courriels, aucun suffisant
 
 ```
-Amazon    « Expédié : 6 « LEGO Icons Jaguar E-Type 11381 » »
-          → dit QUOI et COMBIEN, jamais que c'est arrivé
+Amazon    « Expédié : 5 « LEGO Disney and Pixar Toy... » »
+          → dit QUOI et COMBIEN (dans le corps), jamais que c'est arrivé
 Intelcom  « Hourra! Votre colis est arrivé! »  (suivi INTLCMJ081180101)
           → dit QUE c'est arrivé, jamais QUOI
 ```
@@ -1284,9 +1295,18 @@ partis ; faux le jour où deux se croisent.
 `deliveries_matched.json` et fait tomber la phase. Le PC le fait au poll et au rafraîchissement
 du GUI.
 
-Le numéro de set est le **dernier** groupe de 4–7 chiffres du sujet : les noms de sets
-contiennent volontiers des nombres (*1989 Batmobile 76240*, *Heartlake City 4x4 42680*) et
-LEGO met toujours la référence à la fin. Vérifié sur les quatre formes.
+Le numéro de set se lit dans le **corps** du courriel d'Amazon : le sujet coupe le titre,
+souvent avant la référence. C'est le **dernier** groupe de 4–7 chiffres de la ligne LEGO,
+avant son `|` : les noms de sets contiennent volontiers des nombres (*1989 Batmobile 76240*,
+*Heartlake City 4x4 42680*), LEGO met toujours la référence à la fin, et ce qui suit le `|`
+est du texte de vendeur (*714 Pieces*). La quantité est sur la ligne suivante.
+
+Chez Intelcom, seul le courriel d'arrivée compte. Les trois avis d'avant (*Nous avons votre
+colis*, *prévue pour aujourd'hui*, *d'ici une heure*) ne disent pas que la boîte est là.
+
+**Sans attendre l'heure.** La carte d'un set en attente porte **Vérifier les courriels** :
+le téléphone lance le scan, et le PC fait tomber la phase à sa prochaine passe. La carte se
+recharge toute seule 75 secondes plus tard.
 
 ### Ce que ça ne peut pas faire
 

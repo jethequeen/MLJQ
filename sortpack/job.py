@@ -148,12 +148,8 @@ def run(post=False, costco_feed=True, log=print):
     if cat_age is not None and cat_age > config.CATALOG_STALE_DAYS:
         warnings.append(f"Catalogue BrickStore vieux de {cat_age} j — lancez "
                         f"« Update Database » pour voir les nouveaux sets.")
-    pg_age = _age_days(config.BRICKSTORE_PRICEGUIDE)
-    if pg_age is not None and pg_age > config.PRICEGUIDE_STALE_DAYS:
-        warnings.append(f"Prix BrickStore vieux de {pg_age} j — lancez « Update Price "
-                        f"Guide » (et `value.py pricegaps` pour les figurines exclusives).")
     warning = "  ·  ".join(warnings) or None
-    log(f"  Fraîcheur : catalogue {cat_age} j, prix {pg_age} j."
+    log(f"  Fraîcheur : catalogue {cat_age} j."
         + ("  ⚠ " + warning if warning else ""))
 
     # sync logged purchases (Journal Catégorie-A) → bought table + CFB folders
@@ -226,6 +222,22 @@ def run(post=False, costco_feed=True, log=print):
     if n_reb:
         log(f"  {n_reb} offre(s) écartée(s) : set acheté < {config.REBUY_WINDOW_MONTHS} mois.")
     chosen = [c for c in cands if c.chosen]
+    # l'age reel des prix de ce qu'on s'apprete a acheter, pas la date du fichier : celle-ci
+    # bouge des qu'un seul prix est telecharge, et a laisse passer des prix de 16 mois.
+    pg_age = None
+    keys = {p.price_key() for c in chosen for p in cat.inventory(c.set_id)}
+    if keys:
+        fresh = pg.freshness(keys)
+        pg_age = fresh["median_days"]
+        log(f"  Prix du lot : {fresh['stale']} lots vieux ou absents sur {fresh['lots']}, "
+            f"âge médian {pg_age} j.")
+        if fresh["stale"] > fresh["lots"] * config.PRICE_STALE_MAX_SHARE:
+            warnings.append(f"Prix vieux : {fresh['stale']} des {fresh['lots']} lots à acheter "
+                            f"ont plus de {config.PRICEGUIDE_STALE_DAYS} j ou aucun prix (âge "
+                            f"médian {pg_age} j) — vérifiez le rafraîchissement de nuit sur "
+                            f"cette machine (`value.py refresh-prices`).")
+            warning = "  ·  ".join(warnings)
+            log(f"  ⚠ {warnings[-1]}")
     # email only when the chosen batch differs from the previous run (daily-run friendly)
     prev = hist.previous_chosen_ids(date)
     changed = prev is None or {c.set_id for c in chosen} != prev
