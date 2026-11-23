@@ -344,7 +344,7 @@ def catalogue_totals(folder):
     how far cataloguing has gone."""
     inv_qty = bags_qty = 0
     for n in _bsx_files(folder):
-        q = bsx.total_qty(os.path.join(folder, n))
+        q = bsx.base_qty(os.path.join(folder, n))      # one copy, whatever the file's scale
         if _is_inventory(n):
             inv_qty += q
         else:

@@ -159,7 +159,9 @@ def snapshot(set_folder):
                 "color": it["color_id"], "color_name": it["color_name"],
                 "name": it["item_name"], "qty": it["qty"],
             })
-    bags_qty = sum(bsx.total_qty(os.path.join(set_folder, f"{b}.bsx")) for b in labels)
+    # À l'échelle d'UN exemplaire, comme `remote._catalogue_done` : des sacs déjà ×N
+    # écraseraient sinon l'inventaire et feraient dire « terminé » bien trop tôt.
+    bags_qty = sum(bsx.base_qty(os.path.join(set_folder, f"{b}.bsx")) for b in labels)
     base = inv_qty + bags_qty
     # Un même lot peut tenir deux lignes de l'inventaire (la même pièce ajoutée deux fois) :
     # le téléphone raisonne par clé, donc on regroupe ici plutôt que de le lui faire faire.
