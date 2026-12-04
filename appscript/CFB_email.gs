@@ -14,16 +14,23 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-// The spreadsheet holding the Inventaire tab. Paste the ID from its URL:
+// The « Comptabilité MLJQ » spreadsheet (Journal, Paramètres, Dashboard…; its old
+// Inventaire tab is gone). This script is bound to it, script id
+// 1CkrSs7HyJkRiPB--MFKKVPRHfTLoSGopnLMbNiYYPiUPuaq3ECylWEhK (file Requests.js there).
+// Paste the ID from its URL:
 //   https://docs.google.com/spreadsheets/d/<THIS_IS_THE_ID>/edit
 const SPREADSHEET_ID = '1Zsb_Tak7GuVvpy3S4liyA7W657yyHI25VM-xy23cDCI';
 
 // The FINANCIAL results spreadsheet (separate file) — drives the dynamic monthly budget.
-// 'Résultats mensuels' tab: A=Mois, B=Fortune, C=Delta. 'Config' tab: B14 = MLJQ % invest.
+// 'Résultats mensuels' tab: A=Mois, B=Fortune, C=Delta. 'Config' tab: the row whose
+// column A is exactly 'MLJQ' holds the MLJQ % invest in column B.
 const FINANCE_SPREADSHEET_ID = '1a5TexN13Da29Yw2HkyfEbIm_YrUfTTfejWAbmFXH18k';
 const FINANCE_RESULTS_TAB = 'Résultats mensuels';
 const FINANCE_CONFIG_TAB  = 'Config';
-const FINANCE_MLJQ_RATE_CELL = 'B14';           // MLJQ share of post-REER monthly invest
+// Cherché par son libellé, pas par une cellule fixe : le taux était lu en B14, et la
+// suppression de deux lignes de Config (déc. 2026) l'a fait remonter en B12. B14 vide se
+// lisait 0, et la fin de mois ne calculait plus rien, sans erreur.
+const FINANCE_MLJQ_RATE_LABEL = 'MLJQ';          // MLJQ share of post-REER monthly invest
 
 const SHEET_NAME  = 'Inventaire';  // tab name
 const HEADER_ROW  = 3;             // headers are on row 3; data starts on row 4
@@ -142,6 +149,27 @@ function financeMonthKey_(v, tz) {
   return '';
 }
 
+/** MLJQ invest share from the Config tab: column B of the row labelled exactly
+ *  FINANCE_MLJQ_RATE_LABEL in column A (other rows only CONTAIN 'MLJQ'). Accepts 0.25,
+ *  "0,25" or "25%". Returns null when the row is missing or its value is not a number,
+ *  so a moved cell is an error instead of a silent 0. */
+function financeRate_(cfg) {
+  const last = cfg.getLastRow();
+  if (last < 1) return null;
+  const vals = cfg.getRange(1, 1, last, 2).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0]).trim() !== FINANCE_MLJQ_RATE_LABEL) continue;
+    var v = vals[i][1];
+    if (typeof v === 'number') return isFinite(v) && v > 0 ? v : null;
+    var s = String(v).trim().replace(/\s/g, '').replace(',', '.');
+    var pct = s.slice(-1) === '%';
+    var n = parseFloat(pct ? s.slice(0, -1) : s);
+    if (!isFinite(n) || n <= 0) return null;
+    return pct ? n / 100 : n;
+  }
+  return null;
+}
+
 /** Financial sheet → {rate: MLJQ invest %, deltas:{ "yyyy-MM": fortuneDelta, … }}.
  *  The monthly budget for month M = deltas[M-1] × rate (last month's growth × MLJQ share). */
 function getFinance_() {
@@ -151,7 +179,11 @@ function getFinance_() {
     const cfg = ss.getSheetByName(FINANCE_CONFIG_TAB);
     if (!rm || !cfg) return json_({ error: 'finance tabs not found' });
     const tz = ss.getSpreadsheetTimeZone();
-    const rate = Number(cfg.getRange(FINANCE_MLJQ_RATE_CELL).getValue());
+    const rate = financeRate_(cfg);
+    if (rate === null) {
+      return json_({ error: "ligne '" + FINANCE_MLJQ_RATE_LABEL + "' introuvable ou vide "
+                            + "dans l'onglet " + FINANCE_CONFIG_TAB });
+    }
     const deltas = {};
     const last = rm.getLastRow();
     if (last >= 2) {

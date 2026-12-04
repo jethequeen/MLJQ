@@ -43,6 +43,10 @@ def fetch_finance():
     'deltas': {'yyyy-mm': fortune_delta, …}}. The monthly budget for a month M is
     deltas[M-1] × rate (last month's net worth growth × MLJQ's share)."""
     d = _get_json("finance")
+    # Une erreur du script (taux introuvable dans Config…) doit se voir : avalée, elle
+    # devenait « 0 mois calculé(s) (repli budget fixe) », sans dire pourquoi.
+    if d.get("error"):
+        raise RuntimeError(f"feuille financière : {d['error']}")
     return {"rate": d.get("rate"), "deltas": d.get("deltas") or {}}
 
 

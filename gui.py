@@ -2117,7 +2117,7 @@ class App:
                     # dans le Sommaire mensuel. Le calculer sans l'écrire ne sert à personne.
                     rate, stored = job.refresh_budget(h, post=True)
                 except Exception as e:
-                    msg = f"⚠ Feuille financière injoignable ({str(e)[:80]}) — budget fixe."
+                    msg = f"⚠ Budget dynamique impossible ({str(e)[:120]}) — budget fixe."
                     self.output.after(0, lambda: self.log(msg))
                 avail, _ = h.available_budget(config.MONTHLY_BUDGET_CAD,
                                               config.BUDGET_ANCHOR_MONTH)
