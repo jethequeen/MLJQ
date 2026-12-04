@@ -4,8 +4,9 @@
  * Un set acheté passe en « En attente de livraison » et doit en sortir tout seul quand le
  * colis arrive. Deux courriels servent à ça, et aucun des deux ne suffit seul :
  *
- *   Amazon  « Expédié : 6 « LEGO Icons Jaguar E-Type 11381 » »
- *           → dit QUOI et COMBIEN, mais jamais que c'est arrivé.
+ *   Amazon  « Expédié : 5 « LEGO Disney and Pixar Toy... » »
+ *           → dit QUOI et COMBIEN, mais jamais que c'est arrivé. Le sujet coupe le titre,
+ *             souvent avant le numéro de set : c'est le CORPS qui fait foi (parseAmazon_).
  *   Intelcom « Hourra! Votre colis est arrivé! »
  *           → dit QUE c'est arrivé, jamais QUOI (le numéro de suivi INTLCM… n'apparaît dans
  *             aucun courriel d'Amazon).
@@ -33,12 +34,22 @@ var DELIVERIES_FILE = 'deliveries.json';
 var DELIVERY_LOOKBACK_DAYS = 60;
 
 // Les expéditeurs. Séparés parce qu'ils disent des choses différentes, pas par symétrie.
-var SHIP_QUERY = 'from:shipment-tracking@amazon.ca subject:"Expédié"';
+var SHIP_QUERY = 'from:shipment-tracking@amazon.ca';
 var DELIVERED_QUERY = 'from:notifications@qc.intelcom.ca';
 // Costco ne previent pas qu'il expedie : sa CONFIRMATION DE COMMANDE est le premier (et
 // souvent le seul) courriel qui dise quoi, combien, et quand c'est attendu. On la traite
 // donc comme une expedition — « quelque chose s'en vient » — avec sa date estimee.
 var COSTCO_QUERY = 'from:orders.costco.ca';
+
+
+/** Un sujet d'expédition Amazon, en français ou en anglais (la langue dépend du compte). */
+var SHIP_SUBJECT = /exp[ée]di|shipped/i;
+
+// Le courriel qui dit qu'un colis est ARRIVÉ — et seulement lui. Intelcom en envoie trois
+// autres pour le même colis (« Nous avons votre colis », « Votre livraison est prévue pour
+// aujourd'hui », « Votre colis arrive d'ici une heure ») : compter ceux-là aurait sorti un
+// set de l'attente avant que la boîte soit là, et soldé trois expéditions avec un seul colis.
+var ARRIVED_SUBJECT = /hourra|est arriv[ée]|has arrived|been delivered/i;
 
 
 /** 'il y a N jours' au format que Gmail comprend (yyyy/mm/dd). */
@@ -65,6 +76,38 @@ function parseShipment_(subject) {
   var set = nums[nums.length - 1];
   if (m && set === m[1] && nums.length > 1) set = nums[nums.length - 1];
   return { set: set, qty: qty };
+}
+
+
+/** Les sets LEGO d'un courriel d'expédition Amazon : [{set, qty}, …], vide s'il n'y en a pas.
+ *
+ *  Le sujet tronque le titre (« Expédié : 5 « LEGO Disney and Pixar Toy... » »), alors que le
+ *  corps le donne en entier, suivi de sa quantité :
+ *
+ *    * LEGO Disney and Pixar Toy Story Alien with Pizza Planet Rocket Ride 43307 | Building…
+ *      Quantité: 5
+ *
+ *  On coupe au « | » : ce qui suit est du texte de vendeur, où traînent « 714 Pieces » et
+ *  autres nombres. Un même courriel peut porter plusieurs articles, d'où la liste. */
+function parseAmazon_(subject, body) {
+  var found = [];
+  var lignes = String(body || '').split(/[\r\n]+/);
+  for (var i = 0; i < lignes.length; i++) {
+    if (!/\bLEGO\b/i.test(lignes[i])) continue;
+    var nums = lignes[i].split('|')[0].match(/\b\d{4,7}\b/g);
+    if (!nums) continue;
+    var qty = 1;
+    for (var j = i + 1; j <= i + 3 && j < lignes.length; j++) {
+      var q = lignes[j].match(/(?:Quantit[ée]|Quantity)\s*:?\s*(\d+)/i);
+      if (q) { qty = parseInt(q[1], 10) || 1; break; }
+    }
+    found.push({ set: nums[nums.length - 1], qty: qty });
+  }
+  if (!found.length && /\bLEGO\b/i.test(subject || '')) {
+    var p = parseShipment_(subject);                 // pas de corps lisible : le sujet, à défaut
+    if (p) found.push(p);
+  }
+  return found;
 }
 
 
@@ -123,7 +166,10 @@ function parseCostco_(body) {
 }
 
 /** Scrute la boîte et range ce qu'elle dit dans deliveries.json. Idempotent : on réécrit la
- *  photo complète de la fenêtre, le PC se charge de l'apparier. */
+ *  photo complète de la fenêtre, le PC se charge de l'apparier.
+ *
+ *  Appelée par le déclencheur horaire, et par le bouton « Vérifier les courriels » du
+ *  téléphone, pour ne pas attendre l'heure quand la boîte est déjà sur la galerie. */
 function scanDeliveries() {
   var after = ' after:' + since_(DELIVERY_LOOKBACK_DAYS);
   var tz = Session.getScriptTimeZone();
@@ -132,15 +178,20 @@ function scanDeliveries() {
   GmailApp.search(SHIP_QUERY + after, 0, 100).forEach(function (thread) {
     thread.getMessages().forEach(function (msg) {
       var subject = msg.getSubject() || '';
-      if (subject.indexOf('Expédié') < 0) return;
-      var p = parseShipment_(subject);
-      if (!p) return;
-      shipments.push({
-        set: p.set, qty: p.qty,
-        date: Utilities.formatDate(msg.getDate(), tz, 'yyyy-MM-dd'),
-        at: Utilities.formatDate(msg.getDate(), tz, "yyyy-MM-dd'T'HH:mm:ss"),
-        id: msg.getId(), subject: subject.slice(0, 160), source: 'amazon',
-        lane: 'amazon'
+      if (!SHIP_SUBJECT.test(subject)) return;
+      var body = '';
+      try { body = msg.getPlainBody() || ''; } catch (e) { body = ''; }
+      parseAmazon_(subject, body).forEach(function (p, n) {
+        shipments.push({
+          set: p.set, qty: p.qty,
+          date: Utilities.formatDate(msg.getDate(), tz, 'yyyy-MM-dd'),
+          at: Utilities.formatDate(msg.getDate(), tz, "yyyy-MM-dd'T'HH:mm:ss"),
+          // L'ID sert à ne pas solder deux fois : deux sets d'un même courriel en ont besoin
+          // d'un chacun. Le premier garde l'ID nu, comme dans les appariements déjà écrits.
+          id: n ? msg.getId() + '#' + n : msg.getId(),
+          subject: subject.slice(0, 160), source: 'amazon',
+          lane: 'amazon'
+        });
       });
     });
   });
@@ -179,8 +230,7 @@ function scanDeliveries() {
   GmailApp.search(DELIVERED_QUERY + after, 0, 100).forEach(function (thread) {
     thread.getMessages().forEach(function (msg) {
       var subject = msg.getSubject() || '';
-      // « Hourra! Votre colis est arrivé! » / « Your package has been delivered »
-      if (!/arriv|delivered|livr/i.test(subject)) return;
+      if (!ARRIVED_SUBJECT.test(subject)) return;
       var body = '';
       try { body = msg.getPlainBody() || ''; } catch (e) { body = ''; }
       var t = body.match(/INTLCM[A-Z0-9]+/);

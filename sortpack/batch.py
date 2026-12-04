@@ -99,7 +99,7 @@ def next_name():
 
 
 def ensure_open(log=None):
-    """Le nom de l'envoi OUVERT — en créant le suivant si aucun ne l'est.
+    """Le nom de l'envoi OUVERT — en créant le suivant seulement si tous sont fermés.
 
     Un set qu'on achète va forcément dans un envoi : c'est la raison même de l'achat, la
     liste ne propose que de quoi en compléter un. Tant que personne ne créait le suivant, un
@@ -108,11 +108,19 @@ def ensure_open(log=None):
     rien n'avait encore été acheté pour lui.
 
     La règle de « quel envoi est ouvert » n'est pas réécrite ici : c'est celle de
-    `buylist.open_batch_target`, pour qu'il n'y en ait jamais deux qui divergent."""
+    `buylist.open_batch_target`, pour qu'il n'y en ait jamais deux qui divergent.
+
+    Un envoi complet mais pas fermé reste l'envoi en cours. `open_batch_target` l'ignore
+    parce qu'il cherche quoi acheter, mais fermer est une décision (voir `closeBatch` côté
+    téléphone) : en créer un autre par-dessus masquait celui qui attend sa fermeture, et ses
+    sets restaient « En attente de fermeture » sans bouton pour en sortir."""
     from . import buylist
     name = buylist.open_batch_target()[0]
     if name:
         return name
+    for other in sorted(all_batches()):
+        if not get(other).get("closed"):
+            return other
     name = next_name()
     create(name)
     if log:

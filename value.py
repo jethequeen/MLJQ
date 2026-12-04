@@ -10,6 +10,7 @@ cached price guide). No BrickStore running, no BSX/XML, no scraping.
 
     python value.py --all --snapshot          # store today's set values to history DB
     python value.py --snapshot-prices         # store the whole price guide to history DB
+    python value.py refresh-prices            # nightly: refresh prices through BrickStore
 
 The CSV (one row per set, all price metrics + recovery_value + weighted_ratio) is the
 raw data for the buy report. --snapshot / --snapshot-prices build the history SQLite.
@@ -278,6 +279,21 @@ def run_pricegaps(argv):
         print("  Ensuite relancez le rapport : les gros sets à figurines se revaluent.")
 
 
+def run_refresh_prices(argv):
+    """Refresh the oldest prices through BrickStore's local server. Nightly task."""
+    ap = argparse.ArgumentParser(prog="value.py refresh-prices")
+    ap.add_argument("--dry-run", action="store_true", help="show the plan, ask for nothing")
+    ap.add_argument("--max-lots", type=int, help="lots this pass (default: nightly quota)")
+    args = ap.parse_args(argv)
+    from sortpack import pricerefresh
+    try:
+        s = pricerefresh.run(dry_run=args.dry_run, max_lots=args.max_lots)
+    except pricerefresh.ServerUnavailable as e:
+        print(f"⚠ Prix non rafraîchis : {e}")
+        sys.exit(1)
+    sys.exit(0 if s["ok"] else 1)
+
+
 def run_buy(argv):
     """Ranked buy list from the latest stored Amazon scrape (history DB). All CAD."""
     ap = argparse.ArgumentParser(prog="value.py buy")
@@ -386,6 +402,8 @@ def main():
         return run_job(argv[1:])
     if argv and argv[0] == "pricegaps":
         return run_pricegaps(argv[1:])
+    if argv and argv[0] == "refresh-prices":
+        return run_refresh_prices(argv[1:])
 
     ap = argparse.ArgumentParser()
     ap.add_argument("sets", nargs="*", help="set numbers, e.g. 76342")

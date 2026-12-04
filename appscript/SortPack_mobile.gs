@@ -184,7 +184,8 @@ function getSets() {
              sets: (reg[n].sets || []).map(String), cmds: bcmd[n] || {},
              conso_written: !!c.conso_written, conso_done: !!c.conso_done,
              conso_lots: Number(c.conso_lots || 0),
-             conso_groups: Number(c.conso_groups || 0) };
+             conso_groups: Number(c.conso_groups || 0),
+             pieces: Number(c.pieces || 0), full: c.full };
   });
   return { generated: idx.generated || '', sets: out, batches: batches };
 }

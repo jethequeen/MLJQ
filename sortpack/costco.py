@@ -14,6 +14,7 @@ request (DevTools → the /catalog/search call → request headers).
 """
 
 import re
+import ssl
 import json
 import uuid
 import urllib.request
@@ -95,10 +96,26 @@ def _resolve_bundle(model_texts, title, is_set):
             bonus.append(c)
     parts = re.split(r"(?i)\bbonus\b", title or "", maxsplit=1)
     if len(parts) > 1:                         # numbers after "Bonus" in the title
-        for c in re.findall(r"\b(\d{4,7})\b", parts[1]):
+        nums = re.findall(r"\b(\d{4,7})\b", parts[1])
+        # "Bonus LEGO Technic 1966 Ford GT40 MKII Race Car 42223" : 1966 est une annee, mais
+        # aussi un vrai numero de set (Car Repair Shop, 1985). Un numero long l'emporte.
+        nums = [c for c in nums if len(c) >= 5] or nums
+        for c in nums:
             if (is_set is None or is_set(c)) and c != main and c not in bonus:
                 bonus.append(c)
     return main, bonus
+
+
+def _ssl_context():
+    """Les certificats de certifi, plutot que ceux de Windows. L'API de Costco remonte a la
+    racine Starfield G2, absente du magasin Windows tant qu'un navigateur Microsoft ne l'y a
+    pas fait entrer ; Python ne la telecharge pas, et echoue avec CERTIFICATE_VERIFY_FAILED.
+    certifi arrive avec `requests` ; sans lui, on retombe sur le comportement par defaut."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return None
 
 
 def _post(offset, page_size, timeout):
@@ -115,7 +132,7 @@ def _post(offset, page_size, timeout):
     }
     req = urllib.request.Request(API_URL, data=json.dumps(body).encode("utf-8"),
                                  headers=_HEADERS, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

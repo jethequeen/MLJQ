@@ -296,6 +296,12 @@ def _batch_snapshot():
             row["conso_groups"] = int(cs["groups"])
         except Exception:
             pass
+        try:
+            st = _b.status(name)
+            row["pieces"] = int(st["pieces"])
+            row["full"] = bool(st["full"])
+        except Exception:
+            pass
         out.append(row)
     return out
 
@@ -338,7 +344,7 @@ def catalogue_totals(folder):
     how far cataloguing has gone."""
     inv_qty = bags_qty = 0
     for n in _bsx_files(folder):
-        q = bsx.total_qty(os.path.join(folder, n))
+        q = bsx.base_qty(os.path.join(folder, n))      # one copy, whatever the file's scale
         if _is_inventory(n):
             inv_qty += q
         else:
@@ -589,6 +595,8 @@ class App:
                    command=self.inventory_cfb).pack(side="left", padx=6)
         ttk.Button(g2, text="Fin de mois",
                    command=self.end_of_month).pack(side="left", padx=6)
+        ttk.Button(g2, text="Factures CFB",
+                   command=self.invoices_dialog).pack(side="left", padx=6)
         ttk.Button(g2, text="Nouveaux cookies",
                    command=self.new_cookies).pack(side="left", padx=6)
         ttk.Button(g2, text="📱 Demandes",
@@ -1938,6 +1946,89 @@ class App:
                                               self.status("Erreur — inventaire CFB.")))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def invoices_dialog(self):
+        """Refaire les factures CFB/UFB d'un mois (souvent : avec le taux que Manon envoie).
+        Apps Script les produit et les envoie ; on ne fait que déposer la demande et suivre
+        factures_etat.json jusqu'à la réponse (déclencheur aux 10 minutes)."""
+        from sortpack import invoices as inv
+
+        win = tk.Toplevel(self.root)
+        win.title("Factures CFB / UFB")
+        win.geometry("620x330")
+        win.transient(self.root)
+        frm = ttk.Frame(win, padding=12)
+        frm.pack(fill="both", expand=True)
+        ttk.Label(frm, justify="left", wraplength=590,
+                  text="Les factures du mois partent seules le 1er (taux Banque du Canada −1 %, "
+                       "provisoire). Ici, on les refait — par exemple avec le taux de Manon. "
+                       "Un seul courriel avec tous les PDF arrive dans les 10 minutes.").pack(anchor="w")
+
+        grid = ttk.Frame(frm)
+        grid.pack(fill="x", pady=(10, 0))
+        ttk.Label(grid, text="Mois (AAAA-MM)").grid(row=0, column=0, sticky="w")
+        ym_var = tk.StringVar(value=inv.previous_month())
+        ttk.Entry(grid, textvariable=ym_var, width=10).grid(row=0, column=1, sticky="w", padx=6)
+        ttk.Label(grid, text="Taux USD→CAD (vide = Banque du Canada −1 %)").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        rate_var = tk.StringVar()
+        ttk.Entry(grid, textvariable=rate_var, width=10).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
+        vend = {}
+        vrow = ttk.Frame(grid)
+        vrow.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        for name, label in (("Bino", "Binobrick"), ("MLJQ", "MLJQ")):
+            vend[name] = tk.BooleanVar(value=True)
+            ttk.Checkbutton(vrow, text=label, variable=vend[name]).pack(side="left", padx=(0, 10))
+
+        last = ttk.Label(frm, text="", foreground="gray", wraplength=590, justify="left")
+        last.pack(anchor="w", pady=(10, 0))
+        status = ttk.Label(frm, text="", foreground="gray", wraplength=590, justify="left")
+        status.pack(anchor="w", pady=(4, 0))
+
+        def show_last(*_):
+            last.config(text=inv.describe_month(inv.status(), ym_var.get().strip())
+                        or "Aucun envoi enregistré pour ce mois.")
+        ym_var.trace_add("write", show_last)
+        show_last()
+
+        def poll(req_id, tries):
+            if not win.winfo_exists():
+                return
+            r = (inv.status().get("lastRequest") or {})
+            if r.get("id") == req_id:
+                ok = r.get("ok")
+                status.config(text=("✓ " if ok else "⚠ ") + str(r.get("message", "")),
+                              foreground=("#137333" if ok else "#c5221f"))
+                self.log(f"Factures {ym_var.get().strip()} : {r.get('message', '')}")
+                show_last()
+                return
+            if tries <= 0:
+                status.config(text="Pas de réponse après 20 minutes — vérifie le déclencheur "
+                                   "checkInvoices dans Apps Script.", foreground="#c5221f")
+                return
+            win.after(15000, poll, req_id, tries - 1)
+
+        def send():
+            ym = ym_var.get().strip()
+            raw = rate_var.get().strip().replace(",", ".")
+            try:
+                rate = float(raw) if raw else None
+                if rate is not None and not (0.5 < rate < 3):
+                    raise ValueError(f"Taux invraisemblable : {raw}")
+                vendors = [k for k, v in vend.items() if v.get()]
+                if not vendors:
+                    raise ValueError("Coche au moins un vendeur.")
+                req_id = inv.request(ym, rate=rate, vendors=vendors)
+            except ValueError as e:
+                status.config(text=str(e), foreground="#c5221f")
+                return
+            status.config(text="Demande déposée — Apps Script la traite dans les 10 minutes…",
+                          foreground="gray")
+            win.after(15000, poll, req_id, 80)
+
+        row = ttk.Frame(frm)
+        row.pack(fill="x", side="bottom")
+        ttk.Button(row, text="Générer et m'envoyer", command=send).pack(side="right")
+        ttk.Button(row, text="Fermer", command=win.destroy).pack(side="right", padx=6)
 
     def new_cookies(self):
         """Modal form to paste fresh CFB session cookies (CA / US) from the browser. Saves

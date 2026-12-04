@@ -17,6 +17,7 @@ BrickStore updated prices online (check the sqlite file's mtime).
 """
 
 import os
+import time
 import struct
 import sqlite3
 
@@ -125,6 +126,18 @@ class PriceGuide:
     def updated_mtime(self):
         """Unix mtime of the cache file — i.e. how fresh the prices are."""
         return os.path.getmtime(self.db_path)
+
+    def freshness(self, keys, now=None):
+        """How old the prices of `keys` really are, from each row's `updated` (epoch ms).
+        The file's mtime cannot say: one fetched price bumps it, and WAL writes may not.
+        {lots, stale (older than PRICEGUIDE_STALE_DAYS or no price), median_days}."""
+        keys = set(keys)
+        updated = dict(self._conn.execute("SELECT id, updated FROM pg"))
+        now_ms = (now if now is not None else time.time()) * 1000
+        ages = sorted((now_ms - updated[k]) / 86400000 for k in keys if updated.get(k))
+        fresh = sum(1 for a in ages if a <= config.PRICEGUIDE_STALE_DAYS)
+        return {"lots": len(keys), "stale": len(keys) - fresh,
+                "median_days": round(ages[len(ages) // 2]) if ages else None}
 
     def _preload(self):
         self._all = {}

@@ -183,7 +183,7 @@ function segDeviation(ch, lum, w, h, keep) {
               + Math.abs(c2[i] / ls - g2[i] / bl);
         dc[i] = s / 3;
     }
-    return { dl: dl, dc: dc };
+    return { dl: dl, dc: dc, bl: bgl };
 }
 
 /* --- morphologie binaire carree, separable, en O(n) par ligne --------------------- */
@@ -448,7 +448,95 @@ function segSplitOne(sub, w, h) {
 }
 
 /* --- API ------------------------------------------------------------------------- */
-function segBoxes(rgba, w, h) {
+/* --- Le fond de SESSION ---------------------------------------------------------------
+   Une photo de la surface VIDE, prise une fois en debut de session, mesure son grain : de
+   combien sa luminance et sa teinte s'ecartent de leur fond local quand il n'y a RIEN dessus.
+   Les seuils se placent alors juste au-dessus de ce grain, au lieu d'etre fixes. Mesure du
+   2026-11-07 : un gris lisse ne bouge que de +-7 %, une table noire texturee de +-45 % ; le
+   seuil fixe de 14 % y voyait 14 pieces sur la table vide.
+   Jamais SOUS les seuils par defaut : une surface tres lisse ne doit pas rendre le decoupage
+   plus nerveux qu'aujourd'hui, le banc d'origine a ete regle sur ces valeurs. */
+var SEG_BG_Q = 0.999;        /* quantile du grain de la surface vide */
+var SEG_BG_MARGIN = 1.15;    /* marge au-dessus de ce grain */
+/* Le grain depend de la LUMINOSITE du fond : dans le sombre, la teinte et l'ecart relatif
+   de luminance sont tres bruites (on divise par un petit nombre) ; dans une tache de
+   lumiere ils sont propres. Un seuil unique pris sur le pire cas rendait aveugle aux pieces
+   posees dans la lumiere (mesure : 4 pieces lime perdues sur la table noire). On apprend
+   donc un seuil par tranche de luminance du fond, interpole entre les tranches. */
+var SEG_BG_EDGES = [0, 18, 30, 45, 65, 90, 120, 155, 195, 256];
+/* Une surface LISSE peut descendre sous les seuils d'origine, jusqu'a 60 % d'eux : sur le
+   gris, ca rattrape des pieces gris fonce et recolle une plaque coupee en deux, sans faire
+   naitre une seule fausse piece des ombres (mesure 2026-11-07). Plus bas, on n'a rien pour
+   le valider. */
+var SEG_BG_FLOOR = 0.6;
+function segQuant(arr, n, p) {
+    /* tri NUMERIQUE natif d'un Float32Array : dix fois plus rapide qu'un tri de tableau
+       avec comparateur, et c'est lui qui fait la duree de l'apprentissage du fond */
+    var a = Float32Array.from(arr.length === n ? arr : arr.slice(0, n)).sort();
+    return a[Math.min(n - 1, Math.max(0, Math.floor(p * (n - 1))))];
+}
+/* Le grain se mesure ZONE PAR ZONE (carres de 40 px) : son quantile haut dans chaque zone,
+   puis la valeur que depassent seulement 10 % des zones. Une texture est partout, une piece
+   oubliee sur la surface n'est que dans quelques zones : elle ne pese donc presque rien.
+   Mesure : appris pixel par pixel, un « fond » portant 41 pieces les avalait comme du grain
+   et ne voyait plus rien ; appris par zones, il en voit 33 et se fait refuser. Sur les fonds
+   vides, les seuils et les pieces trouvees restent les memes. */
+var SEG_BG_CELL = 40, SEG_BG_CELL_Q = 0.999, SEG_BG_ACROSS = 0.9;
+function segLearnBg(rgba, w, h) {
+    var dev = segDevTwoPass(rgba, w, h, SEG_UP, SEG_DOWN, SEG_DC).dev;
+    var nb = SEG_BG_EDGES.length - 1, C = SEG_BG_CELL, b, i;
+    var cu = [], cd = [], cc = [];
+    for (b = 0; b < nb; b++) { cu.push([]); cd.push([]); cc.push([]); }
+    var gx = Math.ceil(w / C), gy = Math.ceil(h / C);
+    for (var cy = 0; cy < gy; cy++) for (var cx = 0; cx < gx; cx++) {
+        var per = []; for (b = 0; b < nb; b++) per.push({ dl: [], dc: [] });
+        for (var y = cy * C; y < Math.min(h, cy * C + C); y++) for (var x = cx * C; x < Math.min(w, cx * C + C); x++) {
+            i = y * w + x; var l = dev.bl[i];
+            for (b = 0; b < nb - 1 && l >= SEG_BG_EDGES[b + 1]; b++);
+            per[b].dl.push(dev.dl[i]); per[b].dc.push(dev.dc[i]);
+        }
+        for (b = 0; b < nb; b++) {
+            var n = per[b].dl.length; if (n < C * C * 0.25) continue;
+            cu[b].push(segQuant(per[b].dl, n, SEG_BG_CELL_Q));
+            cd[b].push(-segQuant(per[b].dl, n, 1 - SEG_BG_CELL_Q));
+            cc[b].push(segQuant(per[b].dc, n, SEG_BG_CELL_Q));
+        }
+    }
+    var up = [], down = [], dc = [], ok = [];
+    for (b = 0; b < nb; b++) {
+        var m = cu[b].length; ok.push(m >= 6);
+        if (!ok[b]) { up.push(null); down.push(null); dc.push(null); continue; }
+        up.push(Math.max(SEG_UP * SEG_BG_FLOOR, segQuant(cu[b], m, SEG_BG_ACROSS) * SEG_BG_MARGIN));
+        down.push(Math.min(0.85, Math.max(SEG_DOWN * SEG_BG_FLOOR, segQuant(cd[b], m, SEG_BG_ACROSS) * SEG_BG_MARGIN)));
+        dc.push(Math.max(SEG_DC * SEG_BG_FLOOR, segQuant(cc[b], m, SEG_BG_ACROSS) * SEG_BG_MARGIN));
+    }
+    function fill(arr, dflt) {
+        for (var j = 0; j < nb; j++) if (arr[j] === null) {
+            var best = null, bd = 99;
+            for (var q = 0; q < nb; q++) if (ok[q] && Math.abs(q - j) < bd) { bd = Math.abs(q - j); best = arr[q]; }
+            arr[j] = best === null ? dflt : best;
+        }
+        return arr;
+    }
+    return { up: fill(up, SEG_UP), down: fill(down, SEG_DOWN), dc: fill(dc, SEG_DC) };
+}
+/* Seuil d'un pixel selon la luminance de SON fond local, interpole entre centres de tranche */
+function segBgTable(arr) {
+    var t = new Float32Array(256), nb = arr.length, c = [];
+    for (var b = 0; b < nb; b++) c.push((SEG_BG_EDGES[b] + SEG_BG_EDGES[b + 1]) / 2);
+    for (var v = 0; v < 256; v++) {
+        if (v <= c[0]) { t[v] = arr[0]; continue; }
+        if (v >= c[nb - 1]) { t[v] = arr[nb - 1]; continue; }
+        for (b = 0; b < nb - 1 && v > c[b + 1]; b++);
+        var f = (v - c[b]) / (c[b + 1] - c[b]);
+        t[v] = arr[b] + f * (arr[b + 1] - arr[b]);
+    }
+    return t;
+}
+
+function segDevTwoPass(rgba, w, h, tUp, tDown, tDc) {
+    /* tUp/tDown/tDc : un nombre (seuil fixe) ou une table de 256 indexee par la luminance
+       du fond local (fond de session) */
     var np = w * h, i;
     var R = new Float32Array(np), G = new Float32Array(np), B = new Float32Array(np);
     var lum = new Float32Array(np);
@@ -459,14 +547,40 @@ function segBoxes(rgba, w, h) {
     }
     var ch = [R, G, B];
     var dev = segDeviation(ch, lum, w, h, null);          /* passe 1 : fond sur tout */
+    /* La passe 1 ne fait qu'ECARTER du calcul du fond ce qui pourrait etre une piece : elle
+       garde donc toujours les seuils d'origine, sensibles. Lui donner les seuils releves du
+       fond de session y laissait les pieces, et le fond local prenait leur couleur (mesure :
+       un quart de rond lime, fond calcule a 134 au lieu de 58, piece perdue). Ecarter trop
+       de fond ne coute rien : la grille se rabat sur ses voisines. */
     var keep = new Uint8Array(np);
-    for (i = 0; i < np; i++)
-        keep[i] = (dev.dl[i] < SEG_UP && dev.dl[i] > -SEG_DOWN && dev.dc[i] < SEG_DC) ? 1 : 0;
+    segMarkPieces(dev, np, SEG_UP, SEG_DOWN, SEG_DC, keep, true);
     dev = segDeviation(ch, lum, w, h, keep);              /* passe 2 : fond sans les pieces */
+    return { dev: dev };
+}
+/* out[i] = 1 si le pixel s'ecarte du fond (invert : 1 s'il N'en s'ecarte PAS) */
+function segMarkPieces(dev, np, tUp, tDown, tDc, out, invert) {
+    var tab = typeof tUp !== 'number', i;
+    for (i = 0; i < np; i++) {
+        var u = tUp, d = tDown, c = tDc;
+        if (tab) {
+            var l = dev.bl[i] | 0; if (l < 0) l = 0; else if (l > 255) l = 255;
+            u = tUp[l]; d = tDown[l]; c = tDc[l];
+        }
+        /* les deux tests gardent EXACTEMENT les inegalites d'origine (strictes des deux
+           cotes) : sans fond de session, le decoupage doit rester identique au pixel */
+        if (invert) out[i] = (dev.dl[i] < u && dev.dl[i] > -d && dev.dc[i] < c) ? 1 : 0;
+        else out[i] = (dev.dl[i] > u || dev.dl[i] < -d || dev.dc[i] > c) ? 1 : 0;
+    }
+}
+
+function segBoxes(rgba, w, h, bg) {
+    var np = w * h, i;
+    var tUp = SEG_UP, tDown = SEG_DOWN, tDc = SEG_DC;
+    if (bg) { tUp = segBgTable(bg.up); tDown = segBgTable(bg.down); tDc = segBgTable(bg.dc); }
+    var dev = segDevTwoPass(rgba, w, h, tUp, tDown, tDc).dev;
 
     var mask = new Uint8Array(np);
-    for (i = 0; i < np; i++)
-        mask[i] = (dev.dl[i] > SEG_UP || dev.dl[i] < -SEG_DOWN || dev.dc[i] > SEG_DC) ? 1 : 0;
+    segMarkPieces(dev, np, tUp, tDown, tDc, mask, false);
     mask = segOpen(mask, w, h, SEG_OPEN_K);
     mask = segClose(mask, w, h, SEG_CLOSE_K);
     mask = segFillHoles(mask, w, h);
@@ -512,4 +626,4 @@ function segBoxes(rgba, w, h) {
     return boxes;
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { segBoxes: segBoxes };
+if (typeof module !== "undefined" && module.exports) module.exports = { segBoxes: segBoxes, segLearnBg: segLearnBg };

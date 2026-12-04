@@ -90,7 +90,8 @@ for n in sorted(reg):
                     "conso_written": bool(c.get("conso_written")),
                     "conso_done": bool(c.get("conso_done")),
                     "conso_lots": int(c.get("conso_lots") or 0),
-                    "conso_groups": int(c.get("conso_groups") or 0)})
+                    "conso_groups": int(c.get("conso_groups") or 0),
+                    "pieces": int(c.get("pieces") or 0), "full": c.get("full")})
 
 # --- getRestants() pour chaque set ------------------------------------------
 restants = {}
@@ -148,6 +149,10 @@ window.addEventListener('error', function(e){
     api.setPhase = function(){ reply.call(api, {ok:true}); };
     api.finishSeparating = function(){ reply.call(api, {ok:true}); };
     api.closeBatch = function(){ reply.call(api, {ok:true}); };
+    api.scanDeliveries = function(){
+      window.__ERRORS__.push('[scanDeliveries]');
+      reply.call(api, {ok:true, shipments:0, deliveries:0});
+    };
     api.queueCommand = function(k, a, p){
       window.__ERRORS__.push('[queueCommand] ' + a + ' ' + JSON.stringify(p || {}));
       reply.call(api, {ok:true, id:'stub', status:'pending'});
@@ -186,11 +191,21 @@ if "--photo" in sys.argv:
                 + "';</script>")
 
 # juste avant le <script> principal de la page
-m = list(re.finditer(r"<script>", page))
+# La BALISE, seule sur sa ligne — pas la derniere occurrence du texte « <script> » : la
+# fenetre webcam ecrit son propre « <script> » dans une chaine JS, et le banc injectait son
+# prelude au milieu de cette chaine (SyntaxError, 2026-11-07).
+m = list(re.finditer(r"^[ \t]*<script>[ \t]*$", page, re.M))
 if not m:
     sys.exit("pas de <script> dans la page")
 at = m[-1].start()
-io.open(OUT, "w", encoding="utf-8", newline="").write(page[:at] + prelude + page[at:])
+out = page[:at] + prelude + page[at:]
+# Le vrai web app recoit sa balise viewport de doGet (addMetaTag), pas de la page. Sans
+# elle ici, le banc s'affiche en largeur d'ordinateur (980 px) meme en mode telephone, et
+# on juge une mise en page qui n'existe pas.
+if 'name="viewport"' not in out:
+    out = out.replace("<head>", '<head><meta name="viewport" '
+                      'content="width=device-width, initial-scale=1">', 1)
+io.open(OUT, "w", encoding="utf-8", newline="").write(out)
 print("harness ecrit :", OUT)
 print("  sets:", len(sets), " envois:", len(batches),
       " index restants:", list(restants.keys()))

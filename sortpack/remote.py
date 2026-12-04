@@ -157,7 +157,7 @@ def _catalogue_done(folder):
     for n in names:
         if not n.lower().endswith(".bsx"):
             continue
-        q = bsx.total_qty(os.path.join(folder, n))
+        q = bsx.base_qty(os.path.join(folder, n))      # one copy, whatever the file's scale
         if any(n.startswith(p) for p in config.SKIP_PREFIXES):
             inv += q
         else:

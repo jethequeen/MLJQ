@@ -35,3 +35,6 @@ Thumbs.db
 
 # Fichier d-état résiduel à la racine (le vrai vit dans BSX\CFB).
 set_status.json
+
+# Worktrees de Claude Code : des dépôts git à part entière, jamais à versionner ici.
+.claude/worktrees/

@@ -313,7 +313,31 @@ class HistoryDB:
               1 if c.chosen else 0, c.url,
               int(getattr(c, "pieces", 0) or 0)) for i, c in enumerate(cands)])
         self._conn.commit()
+        self._prune_buy_list()
         return len(cands)
+
+    # On ne lit jamais que le dernier classement et celui d'avant (latest_buy_list,
+    # previous_chosen_sets). Les garder tous faisait grossir la base d'environ 55 Ko par
+    # jour, et la base vit sur le Drive : chaque version qu'il conserve en porte le poids.
+    BUY_LIST_KEEP_RUNS = 14
+
+    def _prune_buy_list(self):
+        """Ne garde que les BUY_LIST_KEEP_RUNS derniers classements. Les pages libérées
+        sont réutilisées par SQLite, donc la base cesse de grossir. Elle ne rétrécit
+        qu'au VACUUM, qu'on ne lance que si le vide dépasse le quart du fichier : c'est
+        une réécriture complète, que le Drive doit ensuite téléverser en entier."""
+        keep = self.BUY_LIST_KEEP_RUNS
+        cut = self._conn.execute(
+            "SELECT run_date FROM (SELECT DISTINCT run_date FROM buy_list "
+            "ORDER BY run_date DESC LIMIT 1 OFFSET ?)", (keep - 1,)).fetchone()
+        if not cut:
+            return
+        self._conn.execute("DELETE FROM buy_list WHERE run_date < ?", (cut[0],))
+        self._conn.commit()
+        free = self._conn.execute("PRAGMA freelist_count").fetchone()[0]
+        total = self._conn.execute("PRAGMA page_count").fetchone()[0]
+        if total and free * 4 > total:
+            self._conn.execute("VACUUM")
 
     def snapshot_amazon(self, offers, scrape_date=None):
         return self._snapshot_feed("amazon_price", offers, scrape_date)
@@ -515,6 +539,10 @@ class HistoryDB:
 
     def costco_latest(self):
         return self._feed_latest("costco_price")
+
+    def feed_last_date(self, table):
+        """Date (yyyy-mm-dd) of the most recent scrape stored in a feed table, or None."""
+        return self._conn.execute(f"SELECT MAX(scrape_date) FROM {table}").fetchone()[0]
 
     def _feed_latest(self, table):
         """(set_id, theme, price_cad, discount, url, bonus) rows from the most recent

@@ -159,7 +159,9 @@ def snapshot(set_folder):
                 "color": it["color_id"], "color_name": it["color_name"],
                 "name": it["item_name"], "qty": it["qty"],
             })
-    bags_qty = sum(bsx.total_qty(os.path.join(set_folder, f"{b}.bsx")) for b in labels)
+    # À l'échelle d'UN exemplaire, comme `remote._catalogue_done` : des sacs déjà ×N
+    # écraseraient sinon l'inventaire et feraient dire « terminé » bien trop tôt.
+    bags_qty = sum(bsx.base_qty(os.path.join(set_folder, f"{b}.bsx")) for b in labels)
     base = inv_qty + bags_qty
     # Un même lot peut tenir deux lignes de l'inventaire (la même pièce ajoutée deux fois) :
     # le téléphone raisonne par clé, donc on regroupe ici plutôt que de le lui faire faire.
@@ -349,6 +351,28 @@ class _BagLot(object):
                 pass
 
 
+def _annotated_mid_catalogue(set_folder, bag_path):
+    """Un sac annoté PENDANT le cataloguage peut encore recevoir des pièces.
+
+    Depuis que l'envoi fermé est annoté sac par sac (`batch.auto_apply_all`), chaque sac
+    fermé porte ses remarques en une minute : le refus « déjà planifié » bloquait donc tout
+    ajout à un sac déjà fermé (vu le 2026-11-07 sur 43307, sac 1, trois minutes après sa
+    fermeture). Ici l'ajout est sans danger : le sac est encore à l'échelle de base, et le
+    lot ajouté change la couverture de l'envoi, ce qui fait réécrire ses remarques par
+    l'auto-apply au passage suivant.
+
+    Hors de ce cas — set seul, cataloguage fini, sac déjà multiplié ×N — le refus tient."""
+    from . import batch as batch_mod
+    try:
+        set_no = batch_mod.set_number(set_folder)
+        if not batch_mod.owning_batch(set_no) or batch_mod._catalogue_done(set_folder):
+            return False
+        with open(bag_path, "r", encoding="utf-8") as f:
+            return bsx.multiplier_stamp(f.read()) is None
+    except Exception:
+        return False
+
+
 def apply_session(set_folder, bag_label, lots, backup=None, log=None):
     """Inscrire au sac `bag_label` ce que la session a reconnu, en le sortant de l'inventaire.
 
@@ -374,7 +398,8 @@ def apply_session(set_folder, bag_label, lots, backup=None, log=None):
                            "photo travaille à l'échelle de base")
 
     dest_path = os.path.join(set_folder, f"{label}.bsx")
-    if os.path.exists(dest_path) and bsx.has_remarks(dest_path):
+    if os.path.exists(dest_path) and bsx.has_remarks(dest_path) \
+            and not _annotated_mid_catalogue(set_folder, dest_path):
         raise RuntimeError(f"le sac {label} porte déjà des remarques — il est planifié, donc "
                            "passe par « j'ai cette pièce en main » plutôt que par ici")
 

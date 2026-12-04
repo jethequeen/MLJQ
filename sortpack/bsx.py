@@ -196,6 +196,22 @@ def total_qty(path):
     return sum(int(q) for q in _QTY_RE.findall(raw))
 
 
+def base_qty(path):
+    """Like total_qty, but brought back to ONE copy: a file stamped MLJQ-xN=10 counts its
+    total ÷ 10. A batch set's folder is mixed-scale while it is still being catalogued
+    (closed bags ×N, fresh bags and the Inventory ×1), and adding the raw totals made the
+    ×N bags outweigh the Inventory ten to one — 72151 was called « catalogué » with 23 %
+    of its parts still uncatalogued (2026-11-22), and its Inventory got multiplied."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = f.read()
+    except OSError:
+        return 0
+    total = sum(int(q) for q in _QTY_RE.findall(raw))
+    m = multiplier_stamp(raw)
+    return total // m if m and m > 1 else total
+
+
 # BrickLink ItemTypeID letter → the <ItemTypeName> BrickStore writes. Only used to make a
 # generated inventory read naturally; BrickStore re-resolves it from its catalog anyway.
 _ITEM_TYPE_NAMES = {"P": "Part", "M": "Minifig", "S": "Set", "B": "Book", "G": "Gear",
