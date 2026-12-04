@@ -46,11 +46,12 @@ BUDGET_FLEX = 0.35          # allow up to +35% over budget for an exceptional se
 # reconciled from the Journal). Lot cost = qty x unit price; returns are shown x qty.
 TARGET_QTY_PER_SET = 10
 # ... mais le nombre d'exemplaires depend en fait du magasin : Costco vend par palette, on en
-# prend 10 ; Amazon limite les comptes d'affaires depuis novembre 2026, a environ 3 par set
-# (la limite varie selon le set). Le compte de PIECES d'un achat (pieces du set x
-# exemplaires) est ce qui remplit un batch, d'ou l'importance de ne pas melanger les deux.
+# prend 10. Amazon a limite les comptes d'affaires a environ 3 par set en novembre 2026
+# (amazon: 3 du 2026-11-06 au 2026-12-04) ; remis a 10 le 2026-12-04 a la demande de
+# l'utilisateur. Le compte de PIECES d'un achat (pieces du set x exemplaires) est ce qui
+# remplit un batch, d'ou l'importance de ne pas melanger les deux.
 # Une source inconnue retombe sur TARGET_QTY_PER_SET.
-BUY_QTY_BY_SOURCE = {"costco": 10, "amazon": 3}
+BUY_QTY_BY_SOURCE = {"costco": 10, "amazon": 10}
 
 # Le plancher d'un envoi, en pieces : CFB range son inventaire par passes et demande des lots
 # de cette taille. C'est la cible que l'achat vise (en deduisant ce qu'un batch deja entame
