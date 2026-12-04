@@ -478,9 +478,21 @@ est le vrai web app, **celui qui est sur l'écran d'accueil du téléphone**. Un
 déploiement donnerait une *nouvelle* URL `/exec` et tuerait le raccourci : on met toujours à
 jour, on ne recrée jamais.
 
-`CFB_email.gs` **n'est dans aucun projet listé** : il est lié au classeur Inventaire
-(container-bound), donc `clasp list-scripts` ne le voit pas. On l'ouvre depuis la feuille,
-*Extensions ▸ Apps Script*.
+`CFB_email.gs` **n'est dans aucun projet listé** : il est lié au classeur **Comptabilité
+MLJQ** (container-bound ; l'ancien onglet « Inventaire » de ce classeur a disparu), donc
+`clasp list-scripts` ne le voit pas. clasp l'atteint quand même par son script id,
+`1CkrSs7HyJkRiPB--MFKKVPRHfTLoSGopnLMbNiYYPiUPuaq3ECylWEhK` (`clasp clone <id>`). En ligne il
+est découpé en trois fichiers :
+
+| dans Apps Script | ici |
+|---|---|
+| `Requests.js` | `appscript/CFB_email.gs` (doGet/doPost du web app : finance, achats, budget…) |
+| `CFB.js` | pas de copie ici (journal des ventes CFB) |
+| `Config.js` | vide |
+
+Même règle : tirer, comparer `Requests.js` à `CFB_email.gs`, copier, `clasp push`,
+`clasp version`, puis `clasp redeploy <id> --versionNumber <n>` sur le déploiement dont l'URL
+est `BUY_REPORT_POST_URL` (jamais un nouveau).
 
 ## Le poller en tâche planifiée (et la fin des redémarrages)
 
