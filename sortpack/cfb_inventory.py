@@ -324,40 +324,70 @@ def _to_float(s):
         return None
 
 
-def _cell_int(s):
-    d = re.sub(r"[^\d]", "", s or "")
-    return int(d) if d else None
+def _cell_text(fragment):
+    """Visible text of an HTML fragment, tags dropped and whitespace collapsed."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+
+
+def _first_row(report_html, section):
+    """Cells of the first row of <thead>/<tfoot> as [(text, colspan)]; [] if absent."""
+    sec = re.search(rf"<{section}\b[^>]*>(.*?)</{section}>", report_html, re.S | re.I)
+    row = re.search(r"<tr\b[^>]*>(.*?)</tr>", sec.group(1), re.S | re.I) if sec else None
+    cells = []
+    for attrs, body in re.findall(r"<t[dh]\b([^>]*)>(.*?)</t[dh]>",
+                                  row.group(1) if row else "", re.S | re.I):
+        span = re.search(r"""colspan\s*=\s*["']?(\d+)""", attrs, re.I)
+        cells.append((_cell_text(body), int(span.group(1)) if span else 1))
+    return cells
+
+
+def _money(s):
+    """'$17,593.15' -> 17593.15; None if the text isn't a dollar amount."""
+    m = re.match(r"\$\s*([\d,]+(?:\.\d+)?)$", s or "")
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def _leading_int(s):
+    """'892634 (85.02%)' -> 892634; None if the text doesn't start with a number."""
+    m = re.match(r"\d[\d,]*", s or "")
+    return int(m.group(0).replace(",", "")) if m else None
 
 
 def parse_batch_totals(report_html):
     """Read the batch report's grand totals from its <tfoot> row — the summary the portal
-    itself computes. Columns: Date | Lot ID | Source | Type | Item No | Color | Cond |
-    Qty Added | Qty Sold (x%) | Qty Remaining (y%) | Actual Lot Price | Total Actual Value.
+    itself computes. Cells are found by their <thead> heading, never by position: in December
+    2026 the portals appended a "Total Actual Cost" column, and reading the last $ amount
+    returned the cost instead of the value (more than 100x too low).
     Returns {'value': float, 'pieces': int, 'lots': int, 'as_of': 'yyyy-mm-dd',
     'vendor': str}. `pieces` = Qty Remaining (still in inventory); `value` = Total Actual
-    Value (selling value)."""
+    Value (selling value), cross-checked against the $ headline (<h3>) of the page.
+    Raises ValueError if a total is missing or the two values disagree — a layout change must
+    never be recorded as an inventory value."""
+    headings = []
+    for text, span in _first_row(report_html, "thead"):
+        headings += [text.lower()] + [None] * (span - 1)
+    footer, lots, col = {}, None, 0                  # footer: heading -> cell text
+    for text, span in _first_row(report_html, "tfoot"):
+        if col < len(headings) and headings[col]:
+            footer[headings[col]] = text
+        if re.match(r"^[\d,]+\s*Lots?$", text, re.I):
+            lots = _leading_int(text)
+        col += span
+
+    h3 = [_cell_text(x) for x in re.findall(r"<h3\b[^>]*>(.*?)</h3>", report_html, re.S | re.I)]
+    headline = next((v for v in map(_money, h3) if v is not None), None)
+    value = _money(footer.get("total actual value"))
+    pieces = _leading_int(footer.get("qty remaining"))
+    if value is None or headline is None or pieces is None:
+        raise ValueError(
+            f"Rapport batch CFB : total introuvable (tableau {value}, en-tête {headline}, "
+            f"pièces {pieces}) — la mise en page du portail a peut-être changé.")
+    if abs(value - headline) > 0.01:
+        raise ValueError(
+            f"Rapport batch CFB : le total du tableau ({value:,.2f}$) ne correspond pas à "
+            f"l'en-tête ({headline:,.2f}$) — la mise en page du portail a peut-être changé.")
+
     t = html.unescape(report_html)
-    tf = re.search(r"<tfoot>(.*?)</tfoot>", t, re.S)
-    scope = tf.group(1) if tf else t
-    cells = [re.sub(r"<[^>]+>", " ", c).strip()
-             for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", scope, re.S)]
-
-    value = None
-    for c in cells:                                  # last $ figure in the tfoot = the total
-        m = re.search(r"\$\s*([\d,]+\.\d{2})", c)
-        if m:
-            value = float(m.group(1).replace(",", ""))
-    pieces = None
-    for c in cells:                                  # 'N (xx%)' cells are Sold then Remaining;
-        m = re.match(r"^([\d,\s]+)\(([\d.]+)%\)$", c)  # keep the LAST → Qty Remaining
-        if m:
-            pieces = _cell_int(m.group(1))           # only the leading integer, not the %
-    lots = None
-    for c in cells:
-        m = re.match(r"^([\d,\s]+)\s*Lots?$", c, re.I)
-        if m:
-            lots = _cell_int(m.group(1))
-
     as_of = re.search(r"as of\s*(\d{4}-\d{2}-\d{2})", t)
     vendor = re.search(r"<h3>\s*([^<$][^<]*?)\s*</h3>\s*<h4", t)
     return {
@@ -445,12 +475,12 @@ def check_and_alert(sources=("CA", "US"), log=print, email=True):
 
 def _vendor_config(vendor):
     """The CFB_INVENTORY_VENDORS entry matching `vendor` (case-insensitive), or a default
-    (financial col W + Sommaire mensuel) for a vendor not listed there."""
+    (financial col V + Sommaire mensuel) for a vendor not listed there."""
     from . import config
     for v in config.CFB_INVENTORY_VENDORS:
         if (v.get("vendor") or "").lower() == (vendor or "").lower():
             return v
-    return {"vendor": vendor, "fin_col": 23, "sommaire": True}
+    return {"vendor": vendor, "fin_col": 22, "sommaire": True}
 
 
 def _capture_one(vendor_cfg, post, month, log):
@@ -461,7 +491,7 @@ def _capture_one(vendor_cfg, post, month, log):
     on the portal yet (logged and skipped so a multi-vendor run keeps going). CfbAuthError
     (dead cookie) still propagates — a bad run is never a false 0."""
     vendor = vendor_cfg["vendor"]
-    fin_col = vendor_cfg.get("fin_col", 23)
+    fin_col = vendor_cfg.get("fin_col", 22)
     sommaire = vendor_cfg.get("sommaire", True)
     # a target month reads the inventory AS OF that month's last day, so a late run (laptop
     # opened the 3rd/4th) still records the month-end value, not "today".
@@ -510,7 +540,7 @@ def _capture_one(vendor_cfg, post, month, log):
 def capture(vendor=None, post=False, month=None, log=print):
     """Read each configured seller's CFB inventory value, store the dated snapshot, and (if
     post) write it to a month's rows. With no `vendor`, captures every seller in
-    config.CFB_INVENTORY_VENDORS (Binobrick → financial col V; MLJQ → col W + Sommaire
+    config.CFB_INVENTORY_VENDORS (Binobrick → financial col U; MLJQ → col V + Sommaire
     mensuel B/D); a seller not yet on the portal is skipped with a log line, not an error.
     Pass an explicit `vendor` (CLI --vendor) to capture only that one. `month` (yyyy-mm)
     chooses which row; default is the as-of (current) month — the monthly task passes the

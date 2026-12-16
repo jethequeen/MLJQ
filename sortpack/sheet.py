@@ -124,11 +124,11 @@ def post_sales_week(date, source, total, fees, lots, parts, url=None):
     raise last
 
 
-def post_inventory_value(month, value, pieces, url=None, fin_col=23, sommaire=True,
+def post_inventory_value(month, value, pieces, url=None, fin_col=22, sommaire=True,
                          vendor=None):
     """POST a seller's CFB inventory value/pieces to the Apps Script 'invvalue' action, which
     writes them to the given month's row of the financial 'Résultats mensuels' sheet, column
-    `fin_col` (1-based; 22=V Inventaire Binobrick, 23=W Inventaire MLJQ). When `sommaire` is
+    `fin_col` (1-based; 21=U Inventaire Binobrick, 22=V Inventaire MLJQ). When `sommaire` is
     true it also updates the accounting 'Sommaire mensuel' B (Inventaire estimé) + D (Pièces)
     — that summary is MLJQ's own inventory, so Binobrick passes sommaire=False. `month` =
     yyyy-mm; `vendor` is passed through for the script's log only. Returns the JSON reply."""

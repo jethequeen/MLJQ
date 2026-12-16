@@ -232,7 +232,8 @@ CFB_SALES_ANCHOR = "2026-08-21"
 # --- Which sellers' inventory to capture, and where each lands -----------------
 # The monthly inventory capture reads ONE batch report per seller and posts its value to
 # that seller's own column in the financial "Résultats mensuels" sheet (1-based col; A=1):
-#   Binobrick → V (22)   ·   MLJQ → W (23)
+#   Binobrick → U (21)   ·   MLJQ → V (22)
+# These are positions: adding or removing a column to their left in the sheet shifts them.
 # `sommaire` = also update the accounting "Sommaire mensuel" B/D (Inventaire estimé /
 # Pièces) — that summary is MLJQ's own operational inventory, so only MLJQ writes it.
 # `vendor` is matched case-insensitively against the portal's vendor dropdown. MLJQ isn't a
@@ -243,8 +244,8 @@ CFB_SALES_ANCHOR = "2026-08-21"
 # Sans ca, acheter de l'inventaire fait BAISSER la Fortune : l'argent sort de l'encaisse et la
 # marchandise n'apparait nulle part. Reserve a MLJQ : l'inventaire Binobrick n'est pas le notre.
 CFB_INVENTORY_VENDORS = [
-    {"vendor": "Bino", "fin_col": 22, "sommaire": False},                     # V — Binobrick
-    {"vendor": "MLJQ", "fin_col": 23, "sommaire": True, "untreated": True},   # W — MLJQ
+    {"vendor": "Bino", "fin_col": 21, "sommaire": False},                     # U — Binobrick
+    {"vendor": "MLJQ", "fin_col": 22, "sommaire": True, "untreated": True},   # V — MLJQ
 ]
 
 # Le site Netlify (projet boxoffice-quebec) lit maintenant lui-meme les rapports batch de

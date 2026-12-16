@@ -1,7 +1,7 @@
 @echo off
 rem MLJQ - monthly CFB inventory value. Reads both portals (US->CAD at the Bank of Canada
 rem rate) for each configured seller, stores a snapshot, and writes value/pieces into the
-rem JUST-CLOSED month's row: Binobrick -> financial "Resultats mensuels" V; MLJQ -> W plus
+rem JUST-CLOSED month's row: Binobrick -> financial "Resultats mensuels" U; MLJQ -> V plus
 rem accounting "Sommaire mensuel" B/D. A seller not yet on the portal is skipped. Run 1st.
 set PY="C:\Users\jerem\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0\python.exe"
 cd /d "%~dp0"
