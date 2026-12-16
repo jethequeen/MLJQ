@@ -1459,7 +1459,7 @@ baisser la Fortune, donc le delta, donc le budget du mois suivant — on se puni
 **chez nous**, pas ce qui est déjà parti), part-out sur les prix **vendus des 6 derniers mois**
 × `REALIZATION_RATE`, converti en CAD au taux du jour. C'est la valeur de revente attendue
 *avant* la commission CFB — elle n'est pas due tant que rien n'est vendu, et c'est la seule
-base cohérente avec la colonne V (Binobrick), qui est elle aussi une valeur de marchandise.
+base cohérente avec la colonne U (Binobrick), qui est elle aussi une valeur de marchandise.
 
 ```
 python -m sortpack.untreated          # le détail, set par set

@@ -1927,7 +1927,7 @@ class App:
 
     def inventory_cfb(self):
         """Read each seller's CFB inventory value (both portals, US→CAD), store the snapshot,
-        and post it to this month's row: Binobrick → Résultats mensuels V, MLJQ → W (+
+        and post it to this month's row: Binobrick → Résultats mensuels U, MLJQ → V (+
         Sommaire mensuel B/D). A seller not yet on the portal is skipped, not an error.
         Off-thread so the window stays responsive."""
         import threading

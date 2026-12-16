@@ -22,7 +22,7 @@ Sur quelle base
 `part-out sur les prix VENDUS des 6 derniers mois × REALIZATION_RATE`, converti en CAD au taux
 du jour (Banque du Canada). C'est-à-dire la valeur de revente attendue **avant** la commission
 CFB — elle n'est pas due tant que rien n'est vendu. C'est la base choisie le 2026-09-30, et la
-seule qui soit cohérente avec la colonne V (Binobrick), qui est elle aussi une valeur de
+seule qui soit cohérente avec la colonne U (Binobrick), qui est elle aussi une valeur de
 marchandise et non un net après frais.
 
 Le prix vient du cache BrickStore, donc cette valeur bouge avec lui. Elle est indicative :
@@ -100,7 +100,7 @@ def value(hist=None, cat=None, pg=None):
 
 
 def report(log=print):
-    """Ce qu'on détient, set par set — la colonne W du mois en cours."""
+    """Ce qu'on détient, set par set — la colonne V du mois en cours."""
     total, pieces, rows = value()
     rate, rdate, rsrc = _rate()
     log("Inventaire non traité (ce qui est chez nous) — taux %.4f (%s, %s)"
