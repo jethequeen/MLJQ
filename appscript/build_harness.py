@@ -82,6 +82,8 @@ for c in cmds:
 conso = {str(r.get("name")): r for r in (idx.get("batches") or []) if r.get("name")}
 batches = []
 for n in sorted(reg):
+    if reg[n].get("finished"):       # livre : le .gs ne l'envoie plus a la page
+        continue
     c = conso.get(n, {})
     batches.append({"name": n, "closed": bool(reg[n].get("closed")),
                     "created": reg[n].get("created") or "",

@@ -178,7 +178,11 @@ function getSets() {
   // vide a mesure, et le telephone n'ouvre jamais de .bsx. C'est le PC qui le dit.
   var conso = {};
   (idx.batches || []).forEach(function (r) { if (r && r.name) conso[String(r.name)] = r; });
-  var batches = Object.keys(reg).sort().map(function (n) {
+  // Un envoi LIVRE (`finished`, pose par « Marquer livre ») n'a plus rien a trier : ses sets
+  // sont dans l'Historique. Seulement ferme, il reste affiche — il faut encore le trier.
+  var batches = Object.keys(reg).sort().filter(function (n) {
+    return !reg[n].finished;
+  }).map(function (n) {
     var c = conso[n] || {};
     return { name: n, closed: !!reg[n].closed, created: reg[n].created || '',
              sets: (reg[n].sets || []).map(String), cmds: bcmd[n] || {},

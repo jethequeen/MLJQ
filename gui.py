@@ -787,7 +787,9 @@ class App:
         def reload_rows():
             keep = self.batch_var.get()
             tv.delete(*tv.get_children())
-            for nm in sorted(batch.all_batches()):
+            reg = batch.all_batches()
+            # Les envois livrés restent consultables (et rouvrables), mais sous les autres.
+            for nm in sorted(reg, key=lambda n: (batch.is_finished(reg[n]), n)):
                 try:
                     st = batch.status(nm)
                 except Exception as e:
@@ -796,7 +798,8 @@ class App:
                 pieces = f"{st['pieces']:,} / {st['target']:,}"
                 if st["pieces_expected"]:
                     pieces += f"  (dont {st['pieces_expected']:,} en route)"
-                etat = "fermé" if st["closed"] else ("PRÊT" if st["full"] else "en cours")
+                etat = ("livré" if batch.is_finished(reg[nm]) else
+                        "fermé" if st["closed"] else ("PRÊT" if st["full"] else "en cours"))
                 iid = tv.insert("", "end", text=nm,
                                 values=(", ".join(st["sets"] and
                                                   [r["set"] for r in st["sets"]]) or "—",
@@ -857,7 +860,9 @@ class App:
         """Garde `batch_var` sur un batch qui existe encore, et rafraîchit la pastille."""
         try:
             from sortpack import batch
-            names = sorted(batch.all_batches())
+            # Un envoi livré n'est plus « l'envoi courant » : on passe au suivant.
+            names = sorted(n for n, b in batch.all_batches().items()
+                           if not batch.is_finished(b))
         except Exception:
             names = []
         if self.batch_var.get() not in names:
