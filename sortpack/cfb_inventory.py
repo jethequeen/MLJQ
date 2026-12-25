@@ -16,8 +16,8 @@ Flow per source (synchronous, like the sales report):
 An expired cookie bounces to the login page; we raise CfbAuthError instead of recording a
 false zero (the boxoffice project lost a day exactly that way).
 
-Cookies are NOT stored here — set the two env vars (the same values boxoffice uses). Keep
-them fresh yourself; a stale cookie raises a clear auth error.
+Cookies are NOT owned here — the boxoffice Netlify site holds the one CA + one US cookie
+(api/cfbCookies); we read them from it and mirror the last copy locally for offline runs.
 
 STATUS: the fetch/auth machinery is complete; the report PARSER (`parse_batch_totals`) is a
 first-pass heuristic pending a real report sample — run `python -m sortpack.cfb_inventory
@@ -31,6 +31,7 @@ import html
 import datetime
 import http.cookiejar
 import urllib.request
+import urllib.error
 import urllib.parse
 from html.parser import HTMLParser
 
@@ -63,12 +64,43 @@ class VendorNotFound(RuntimeError):
         self.vendor = vendor
 
 
+_CENTRAL = {}          # this process's copy of the site's cookies (fetched once)
+
+
+def _central_cookies():
+    """{CA, US} from the Netlify site — the single store both projects use. Fetched once
+    per process; None if the site can't be reached (then we fall back to the last copy)."""
+    if "cookies" in _CENTRAL:
+        return _CENTRAL["cookies"]
+    import json
+    from . import config
+    from .untreated import _netlify_token
+    token = _netlify_token()
+    got = None
+    if token:
+        try:
+            req = urllib.request.Request(config.NETLIFY_CFB_COOKIES_URL,
+                                         headers={"Authorization": f"Bearer {token}"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                got = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception as e:
+            print(f"  (cookies CFB : site injoignable, copie locale utilisée — {str(e)[:60]})")
+    _CENTRAL["cookies"] = got
+    return got
+
+
 def get_cookie(source):
-    """Effective cookie for a source: the value stored via the GUI (DB meta) if present,
-    else the env-var fallback (CFB_COOKIE / CFB_COOKIE_US). None if neither is set."""
+    """Effective cookie for a source: the Netlify site's (the one shared store), mirrored
+    into DB meta so an offline run still has the last good copy; else that copy, else the
+    env var (CFB_COOKIE / CFB_COOKIE_US). None if nothing is set."""
     from .history import HistoryDB
+    central = (_central_cookies() or {}).get(source)
     h = HistoryDB()
     try:
+        if central:
+            if h.get_meta(f"cfb_cookie_{source}") != central:
+                h.set_meta(f"cfb_cookie_{source}", central)
+            return central
         stored = h.get_meta(f"cfb_cookie_{source}")
     finally:
         h.close()
@@ -76,15 +108,39 @@ def get_cookie(source):
 
 
 def set_cookie(source, value):
-    """Store/replace a source's cookie (from the GUI 'Nouveaux cookies' button). Clears the
+    """Store/replace a source's cookie (GUI 'Nouveaux cookies'): sent to the Netlify site,
+    which checks it against the portal and keeps it for both projects, then mirrored
+    locally. Raises CfbAuthError if the portal still bounces it to login. Clears the
     remembered 'expired' status so the next check re-evaluates fresh."""
+    import json
+    from . import config
     from .history import HistoryDB
+    from .untreated import _netlify_token
+    value = (value or "").strip()
+    token = _netlify_token()
+    if not token:
+        raise RuntimeError("aucun jeton Netlify — lance `python -m sortpack.untreated "
+                           "--set-token` (ou définis MLJQ_NETLIFY_TOKEN).")
+    req = urllib.request.Request(
+        config.NETLIFY_CFB_COOKIES_URL,
+        data=json.dumps({"source": source, "cookie": value}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            reply = json.loads(resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")
+        if e.code == 422:
+            raise CfbAuthError(source, "le site l'a refusé (page de login)")
+        raise RuntimeError(f"site Netlify {e.code} : {body[:120]}")
+    _CENTRAL.pop("cookies", None)
     h = HistoryDB()
     try:
-        h.set_meta(f"cfb_cookie_{source}", (value or "").strip())
+        h.set_meta(f"cfb_cookie_{source}", value)
         h.set_meta(f"cfb_status_{source}", "unknown")
     finally:
         h.close()
+    return reply
 
 
 def _cookie(source):
@@ -438,12 +494,11 @@ def check_session(source):
         return {"source": source, "ok": False, "expired": False, "error": str(e)}
 
 
-def check_and_alert(sources=("CA", "US"), log=print, email=True):
-    """Check each source's cookie and email ONCE when it flips to expired (status tracked in
-    DB meta, so a daily job doesn't spam). Returns the list of per-source results. Meant to
-    run daily; the GUI 'Nouveaux cookies' button resets status so a fresh cookie re-arms it."""
+def check_and_alert(sources=("CA", "US"), log=print, email=False):
+    """Check each source's cookie and remember its status in DB meta (the phone shows it).
+    `email` is ignored: the Netlify site is the only sender of expiry alerts. Returns the
+    list of per-source results."""
     from .history import HistoryDB
-    from . import sheet
     h = HistoryDB()
     results, newly_bad = [], []
     try:
@@ -459,17 +514,11 @@ def check_and_alert(sources=("CA", "US"), log=print, email=True):
                 + ("OK" if r["ok"] else f"EXPIRÉ — {(r['error'] or '')[:70]}"))
     finally:
         h.close()
-    if email and newly_bad:
-        names = ", ".join(newly_bad)
-        try:
-            sheet.send_alert(
-                f"Cookie CFB expiré ({names})",
-                f"Le(s) cookie(s) CFB suivant(s) ne fonctionnent plus : {names}.\n\n"
-                f"Ouvre l'interface MLJQ et clique « Nouveaux cookies » pour coller les "
-                f"nouveaux (depuis le navigateur, portail mocs/usmocs.canadafirstbricks.com).")
-            log(f"  Courriel d'alerte envoyé pour : {names}")
-        except Exception as e:
-            log(f"  ⚠ alerte courriel non envoyée : {str(e)[:80]}")
+    if newly_bad:
+        # No email from here: the Netlify site checks the same (shared) cookies every
+        # morning and sends the one alert, with a link to paste the new one.
+        log(f"  Cookie(s) expiré(s) : {', '.join(newly_bad)} — le site Netlify envoie le "
+            f"courriel ; colle le nouveau via son lien ou « Nouveaux cookies ».")
     return results
 
 

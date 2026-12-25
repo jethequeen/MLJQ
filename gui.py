@@ -2066,30 +2066,36 @@ class App:
         def save():
             ca = ca_txt.get("1.0", "end").strip()
             us = us_txt.get("1.0", "end").strip()
-            updated = []
-            if ca:
-                cfb.set_cookie("CA", ca)
-                updated.append("CA")
-            if us:
-                cfb.set_cookie("US", us)
-                updated.append("US")
-            if not updated:
+            pasted = [(s, v) for s, v in (("CA", ca), ("US", us)) if v]
+            if not pasted:
                 status.config(text="Rien à enregistrer (les deux champs sont vides).",
                               foreground="gray")
                 return
-            status.config(text="Enregistré. Vérification en cours…", foreground="gray")
+            status.config(text="Envoi au site et vérification…", foreground="gray")
 
             def work():
-                results = cfb.check_and_alert(sources=tuple(updated), email=False,
-                                              log=lambda m: None)
+                # set_cookie sends it to the Netlify site (the one store both projects
+                # read), which checks it against the portal before keeping it.
+                results = []
+                for s, v in pasted:
+                    try:
+                        cfb.set_cookie(s, v)
+                        results.append({"source": s, "ok": True})
+                    except Exception as e:
+                        results.append({"source": s, "ok": False, "error": str(e)})
+                updated = [r["source"] for r in results if r["ok"]]
+                if updated:
+                    cfb.check_and_alert(sources=tuple(updated), log=lambda m: None)
                 ok = all(r["ok"] for r in results)
-                msg = " · ".join(f"{r['source']} : {'OK' if r['ok'] else 'échec'}"
+                msg = " · ".join(f"{r['source']} : {'OK' if r['ok'] else 'refusé'}"
                                  for r in results)
                 def show():
                     if win.winfo_exists():
                         status.config(text=("✓ " if ok else "⚠ ") + msg,
                                       foreground=("#137333" if ok else "#c5221f"))
-                    self.log(f"Cookies mis à jour : {', '.join(updated)} — {msg}")
+                    self.log(f"Cookies : {msg}"
+                             + "".join(f" — {r['source']} : {r['error'][:90]}"
+                                       for r in results if not r["ok"]))
                     _refresh_mobile("check_cookies")
                     self.status("Cookies valides." if ok else "Un cookie ne fonctionne pas.")
                 self.output.after(0, show)

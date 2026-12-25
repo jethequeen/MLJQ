@@ -259,6 +259,11 @@ NETLIFY_EN_PREPARATION_URL = "https://boxofficequebec.netlify.app/api/inventaire
 # We do NOT duplicate BrickStore's catalog — the blob IS the catalog DB and we query
 # it live. This SQLite only stores what the blob can't: dated snapshots of set values
 # and per-part prices, so the "what to buy" report can look at trends over time.
+# Les cookies CFB (CA) / UFB (US) vivent a UN seul endroit : le site Netlify (meme jeton).
+# On les y lit et on y ecrit les nouveaux ; c'est aussi lui seul qui envoie le courriel
+# "cookie expire" (avec le lien pour coller le nouveau depuis le telephone).
+NETLIFY_CFB_COOKIES_URL = "https://boxofficequebec.netlify.app/api/cfbCookies"
+
 HISTORY_DB = os.path.join(_PROJECT_ROOT, "history", "mljq_history.sqlite")
 
 # --- Paths -------------------------------------------------------------------
