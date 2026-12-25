@@ -33,6 +33,12 @@
   .row1{ display:flex; align-items:center; gap:10px; }
   .thumb{ width:44px; height:44px; border-radius:8px; object-fit:cover; background:var(--line); flex:0 0 auto; }
   .name{ font-size:15px; font-weight:600; flex:1; line-height:1.25; }
+  .ordbox{ margin-top:10px; }
+  .ordtitle{ font-size:13px; font-weight:600; margin-bottom:4px; }
+  .ordrow{ display:flex; align-items:center; gap:6px; padding:3px 0; }
+  .ordn{ width:18px; text-align:right; font-weight:600; }
+  .ordname{ flex:1; font-size:14px; }
+  .ordrow .mini[disabled]{ opacity:.3; }
   .row1.tap{ cursor:pointer; }
   .caret{ color:var(--mute); font-size:13px; width:12px; text-align:center; flex:0 0 auto; }
   .pill{ font-size:12px; font-weight:700; padding:4px 9px; border-radius:999px; white-space:nowrap; color:#fff; }
@@ -78,7 +84,7 @@
         background:var(--accent); color:#fff; border:0; border-radius:999px; font-size:16px;
         font-weight:650; padding:14px 20px; box-shadow:0 6px 18px rgba(0,0,0,.28); }
   .modal{ position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; }
-  .modal.hidden{ display:none; }
+  .modal.hidden, #phasemodal button.hidden{ display:none; }
   .sheet{ background:var(--card); width:100%; border-radius:16px 16px 0 0;
           padding:18px 16px calc(18px + env(safe-area-inset-bottom)); }
   .sheet h2{ margin:0 0 12px; font-size:17px; }
@@ -401,6 +407,7 @@
   <div class="sheet">
     <h2>Changer la phase</h2>
     <div class="btns" style="flex-direction:column">
+      <button class="go hidden" data-phase="livre">Colis livré</button>
       <button class="go" data-phase="ouverture">Remettre avant le tri</button>
       <button class="go" data-phase="trier">Trier (en cours)</button>
       <button class="go" data-phase="trie">Trié (tout cocher)</button>
@@ -1081,7 +1088,8 @@
       // suite. Directement sur la carte : c'est le seul geste possible à cette phase.
       if(s.phase === 'En attente de livraison'){
         html += '<div class="acts"><button class="act" data-act="check_mail">'
-             + 'Vérifier les courriels</button></div>';
+             + 'Vérifier les courriels</button>'
+             + '<button class="act solid" data-act="delivered">Colis livré</button></div>';
       }
       // Le seul chemin pour sortir de « Séparer les sacs » : ce bouton. Il ne choisit
       // aucune phase — il note le travail physique, le reste se déduit des fichiers.
@@ -1177,6 +1185,7 @@
           // de suite dans le registre partagé. Le PC enchaîne ensuite de lui-même.
           if(a === 'separated') return finishSeparating(key, btn);
           if(a === 'check_mail') return checkMail(btn);
+          if(a === 'delivered'){ phaseKey = key; return setPhase('livre'); }
           queueAction(key, a);
         });
       });
@@ -1347,9 +1356,51 @@
     }).join('');
   }
 
+  var BATCH_ACT_LABEL = {batch_check:"Vérifier l'envoi", batch_cfb:'Construire le CFB',
+                         batch_order:'Ordre de tri', batch_recalc:'Recalculer les remarques'};
+  var BATCH_ACT_TOAST = {batch_check:'Vérification demandée', batch_cfb:'Construction demandée',
+                         batch_order:'Ordre envoyé au PC', batch_recalc:'Recalcul demandé'};
+  var BATCH_ACT_KEYS = ['batch_check', 'batch_cfb', 'batch_order', 'batch_recalc'];
+
+  /** L'ordre de tri en cours d'edition, par envoi. Rien ne part au PC avant « Appliquer » :
+   *  deux fleches de suite ne doivent pas declencher deux re-annotations. */
+  var ORDER_DRAFT = {};
+  function orderOf(b){
+    return ORDER_DRAFT[b.name] || (b.order && b.order.length ? b.order : b.sets) || [];
+  }
+  function orderChanged(b){
+    var d = ORDER_DRAFT[b.name];
+    return !!d && d.join(',') !== (b.order || b.sets || []).join(',');
+  }
+
+  /** L'ordre dans lequel on trie les sets. Les boites C le supposent : « conso » veut dire
+   *  « la boite contient deja les pieces des sets d'avant ». Il se choisit AVANT de trier. */
+  function orderHtml(b, mine){
+    var byNum = {};
+    mine.forEach(function(s){ byNum[String(s.number)] = s; });
+    var ord = orderOf(b);
+    var h = '<div class="ordbox"><div class="ordtitle">Ordre de tri</div>';
+    ord.forEach(function(n, i){
+      var s = byNum[n] || {};
+      h += '<div class="ordrow"><span class="ordn">' + (i + 1) + '</span>'
+         + '<span class="ordname">' + esc(s.name || n) + '</span>'
+         + '<button class="mini" data-ord="' + i + '" data-dir="-1"'
+         + (i === 0 ? ' disabled' : '') + '>&#9650;</button>'
+         + '<button class="mini" data-ord="' + i + '" data-dir="1"'
+         + (i === ord.length - 1 ? ' disabled' : '') + '>&#9660;</button></div>';
+    });
+    var ch = orderChanged(b);
+    h += '<div class="acts">'
+       + '<button class="act solid' + (ch ? '' : ' off') + '" data-ordapply="1"'
+       + (ch ? '' : ' disabled') + '>Appliquer cet ordre</button>'
+       + '<button class="act" data-bact="batch_recalc">Recalculer les remarques</button>'
+       + '</div></div>';
+    return h;
+  }
+
   function batchCmdHtml(b){
     var out = '';
-    [['batch_check', "Vérifier l'envoi"], ['batch_cfb', 'Construire le CFB']]
+    BATCH_ACT_KEYS.map(function(a){ return [a, BATCH_ACT_LABEL[a]]; })
       .forEach(function(p){
         var cur = JOBQ['b:' + b.name + ':' + p[0]] || (b.cmds || {})[p[0]];
         if(!cur) return;
@@ -1380,6 +1431,7 @@
             + '<button class="act" data-bact="batch_check">Vérifier l&#39;envoi</button>'
             + '<button class="act solid' + (ok ? '' : ' off') + '" data-bact="batch_cfb"'
             + (ok ? '' : ' disabled') + '>Construire le CFB</button></div>';
+      html += orderHtml(b, mine);
       html += batchCmdHtml(b);
       // Fermer se decide aussi ici : c'est sur cet ecran qu'on voit des sets attendre la
       // fermeture, et la liste d'achat ne nomme que l'envoi qu'elle cherche a remplir.
@@ -1436,6 +1488,15 @@
     // une page vide dont on ne peut plus sortir.
     if(name && !b && !mine.length){ NAV.batch = null; render(); return; }
 
+    // Les cartes suivent l'ORDRE DE TRI (celui qui est applique, pas le brouillon) : on
+    // trie de haut en bas, comme les boites C le supposent.
+    if(b){
+      var applied = (b.order && b.order.length ? b.order : b.sets) || [];
+      mine = mine.slice().sort(function(x, y){
+        var i = applied.indexOf(String(x.number)), j = applied.indexOf(String(y.number));
+        return (i < 0 ? 99 : i) - (j < 0 ? 99 : j);
+      });
+    }
     var html = envoiHeadHtml(name, b, mine);
     if(String(SEARCH.q || '').trim()){
       html += searchHtml(name, mine);
@@ -1453,8 +1514,29 @@
     });
     app.querySelectorAll('[data-bact]').forEach(function(btn){
       btn.addEventListener('click', function(){
-        queueBatchAction(name, btn.getAttribute('data-bact'));
+        var a = btn.getAttribute('data-bact');
+        if(a === 'batch_recalc' && !confirm('Réécrire les remarques de tout l\u2019envoi '
+            + 'dans l\u2019ordre affiché ? Ce qui est déjà écrit garde ses boîtes et ses Sacs.')) return;
+        queueBatchAction(name, a);
       });
+    });
+    app.querySelectorAll('[data-ord]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var i = +btn.getAttribute('data-ord'), d = +btn.getAttribute('data-dir');
+        var ord = orderOf(b).slice(), j = i + d;
+        if(j < 0 || j >= ord.length) return;
+        var t = ord[i]; ord[i] = ord[j]; ord[j] = t;
+        ORDER_DRAFT[b.name] = ord;
+        render();
+      });
+    });
+    var oa = app.querySelector('[data-ordapply]');
+    if(oa) oa.addEventListener('click', function(){
+      var ord = orderOf(b);
+      if(!confirm('Trier dans cet ordre : ' + ord.join(' \u2192 ') + ' ?\n\nLe PC réécrit les '
+          + 'remarques de tout l\u2019envoi. Ce qui est déjà écrit garde ses boîtes et ses Sacs.'))
+        return;
+      queueBatchAction(name, 'batch_order', {order: ord});
     });
     var closeBtn = app.querySelector('[data-closeenvoi]');
     if(closeBtn) closeBtn.addEventListener('click', function(){ confirmCloseEnvoi(b); });
@@ -1474,13 +1556,16 @@
     wireCards(app);
   }
 
-  function queueBatchAction(name, action){
+  function queueBatchAction(name, action, extra){
     var k = 'b:' + name + ':' + action;
+    var payload = {batch:name};
+    Object.keys(extra || {}).forEach(function(x){ payload[x] = extra[x]; });
     JOBQ[k] = {status:'pending', result:''};
     render();
     google.script.run.withSuccessHandler(function(r){
       if(r && r.ok){
-        toast(action === 'batch_check' ? 'Vérification demandée' : 'Construction demandée');
+        toast(BATCH_ACT_TOAST[action] || 'Demandé');
+        if(action === 'batch_order') delete ORDER_DRAFT[name];
         scheduleBatchPoll();
       } else {
         toast('Refusé : ' + ((r && r.error) || '?'));
@@ -1491,7 +1576,7 @@
       toast('Échec : ' + e.message);
       delete JOBQ[k];
       render();
-    }).queueCommand('', action, {batch:name});
+    }).queueCommand('', action, payload);
   }
 
   /** Une demande d'envoi tourne sur le PC : on relit la file jusqu'a ce qu'elle reponde,
@@ -1502,7 +1587,7 @@
     bpoll = setInterval(function(){
       var waiting = Object.keys(JOBQ).some(function(k){ return k.indexOf('b:') === 0; })
         || BATCHES.some(function(b){
-             return ['batch_check', 'batch_cfb'].some(function(a){
+             return BATCH_ACT_KEYS.some(function(a){
                var c = (b.cmds || {})[a];
                return c && (c.status === 'pending' || c.status === 'running');
              });
@@ -1977,12 +2062,23 @@
 
   // -- change phase (mirrors the desktop right-click menu) --
   var phaseKey = null;
-  function openPhase(key){ phaseKey = key; document.getElementById('phasemodal').classList.remove('hidden'); }
+  function openPhase(key){
+    phaseKey = key;
+    // Un set encore chez le transporteur n'a qu'une suite possible : il est arrivé.
+    var s = SETS.filter(function(x){return x.key===key;})[0];
+    var waiting = !!s && s.phase === 'En attente de livraison';
+    document.querySelectorAll('#phasemodal [data-phase]').forEach(function(b){
+      b.classList.toggle('hidden', (b.getAttribute('data-phase') === 'livre') !== waiting);
+    });
+    document.getElementById('phasemodal').classList.remove('hidden');
+  }
   function setPhase(phase){
     var s = SETS.filter(function(x){return x.key===phaseKey;})[0];
     document.getElementById('phasemodal').classList.add('hidden');
     if(!s) return;
-    if(phase==='ouverture'){ s.done=[]; s.sorting=false; }
+    // Colis reçu : la carte s'ouvre sur l'étape suivante, « Séparation terminée ».
+    if(phase==='livre'){ s.phase=''; OPEN[s.key]=true; }
+    else if(phase==='ouverture'){ s.phase=''; s.done=[]; s.sorting=false; }
     else if(phase==='trier'){ s.sorting=true; }
     else if(phase==='trie'){ s.done=[]; for(var b=1;b<=s.bags;b++) s.done.push(b); s.sorting=true; }
     render();
@@ -4302,7 +4398,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = { segBoxes
       markEnvoiClosed();
       // L'etat optimiste n'a plus lieu d'etre des que la vraie commande est dans la file.
       BATCHES.forEach(function(b){
-        ['batch_check','batch_cfb'].forEach(function(a){
+        BATCH_ACT_KEYS.forEach(function(a){
           if((b.cmds || {})[a]) delete JOBQ['b:'+b.name+':'+a];
         });
       });

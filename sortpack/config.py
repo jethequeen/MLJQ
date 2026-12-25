@@ -72,7 +72,7 @@ REBUY_WINDOW_MONTHS = 18
 # unpopular new part (a scarce new mould or colour) is often already listed BELOW what it
 # last sold for — its price is eroding and won't hold. Using only real data (recent-sold
 # vs currently-listed), we value each such part at the lower current price. Stable/liquid
-# parts (listed >= sold) keep full value. No invented parameters, quantity-independent.
+# parts (listed >= sold) keep full value. No invented parameters.
 REALIZATION_ADJUST = True
 
 # --- Décote « années de stock » (dead stock) ----------------------------------
@@ -92,6 +92,10 @@ SUPPLY_ADJUST = True
 SUPPLY_YEARS_SOFT = 10.0
 SUPPLY_YEARS_DEAD = 40.0
 SUPPLY_FLOOR = 0.15
+# Nos propres pièces comptent dans ce stock : (en_vente + par_exemplaire × exemplaires). Dix
+# exemplaires d'un set qui porte 4 d'une pièce dont il s'en vend 2 par an, c'est NOUS le
+# stock mort. Sans effet sur les pièces courantes, où nos 40 ne pèsent rien face aux milliers.
+SUPPLY_COUNT_OURS = True
 # Predictive thin-demand haircut (an ASSUMPTION, layered on the real erosion signal above):
 # a part that barely sells — few actual sales in 6 months — has soft demand, so its high
 # scarcity price won't hold and will drift down further. We discount it by how far its
@@ -255,15 +259,15 @@ CFB_INVENTORY_VENDORS = [
 # base locale (`--set-token`) ou dans la variable d'environnement MLJQ_NETLIFY_TOKEN.
 NETLIFY_EN_PREPARATION_URL = "https://boxofficequebec.netlify.app/api/inventaireEnPreparation"
 
-# --- Value history (our own SQLite) ------------------------------------------
-# We do NOT duplicate BrickStore's catalog — the blob IS the catalog DB and we query
-# it live. This SQLite only stores what the blob can't: dated snapshots of set values
-# and per-part prices, so the "what to buy" report can look at trends over time.
 # Les cookies CFB (CA) / UFB (US) vivent a UN seul endroit : le site Netlify (meme jeton).
 # On les y lit et on y ecrit les nouveaux ; c'est aussi lui seul qui envoie le courriel
 # "cookie expire" (avec le lien pour coller le nouveau depuis le telephone).
 NETLIFY_CFB_COOKIES_URL = "https://boxofficequebec.netlify.app/api/cfbCookies"
 
+# --- Value history (our own SQLite) ------------------------------------------
+# We do NOT duplicate BrickStore's catalog — the blob IS the catalog DB and we query
+# it live. This SQLite only stores what the blob can't: dated snapshots of set values
+# and per-part prices, so the "what to buy" report can look at trends over time.
 HISTORY_DB = os.path.join(_PROJECT_ROOT, "history", "mljq_history.sqlite")
 
 # --- Paths -------------------------------------------------------------------
@@ -608,6 +612,11 @@ STATUS_TRIE = "Trié"
 # Sans elle, un set achete apparaissait en « Cataloguer » des que la synchro creait son
 # dossier — alors que la boite etait encore chez le transporteur.
 STATUS_LIVRAISON = "En attente de livraison"
+# L'app telephone (appscript/SortPack_mobile.gs). « ?scan=1 » lance le scan Gmail tout de
+# suite ; elle n'accepte que le compte du proprietaire, d'ou l'ouverture par le navigateur.
+PHONE_APP_URL = ("https://script.google.com/macros/s/AKfycbzzOzkKe6bZ8I1uUrFT2NExNUa0vtaI4E"
+                 "yCB5C9RiHvvK0wyYe9fu6dwz-5TtraNMvPUQ/exec")
+MAIL_SCAN_TIMEOUT_SECONDS = 180     # scan + synchro Drive ; au-dela on cesse de guetter
 STATUS_ATTENTE = "En attente de fermeture du batch"
 # L'autre attente, a l'autre bout du tri : ce set-la est FINI (catalogue, tous ses sacs
 # coches), mais l'envoi auquel il appartient ne l'est pas. Il n'y a plus rien a y faire et

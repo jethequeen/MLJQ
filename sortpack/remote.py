@@ -67,7 +67,9 @@ _GLOBAL_ACTIONS = ("sync_purchases", "buy_report", "cfb_inventory", "end_of_mont
 # lequel). Le nom de l'envoi voyage dans `payload.batch`.
 #   "batch_check" → la passe de vérification, EN LECTURE SEULE (batch.preflight) ;
 #   "batch_cfb"   → le maître de tout l'envoi + le courriel, refusé si le check bloque.
-_BATCH_ACTIONS = ("batch_check", "batch_cfb")
+#   "batch_order" → l'ordre de tri choisi sur le téléphone (payload.order), puis ré-annote ;
+#   "batch_recalc"→ ré-annoter l'envoi tout de suite, sans attendre que ses fichiers bougent.
+_BATCH_ACTIONS = ("batch_check", "batch_cfb", "batch_order", "batch_recalc")
 _VALID_ACTIONS = _SET_ACTIONS + _GLOBAL_ACTIONS + _BATCH_ACTIONS
 
 
@@ -527,6 +529,36 @@ def _do_batch_check(name):
     return "\n".join(lines)
 
 
+def _reapply_batch(name, wdb):
+    """Ré-annoter l'envoi maintenant (épinglé si le tri est engagé : ce qui est écrit reste).
+    Un envoi encore ouvert ne s'annote pas — sa numérotation de Sacs peut bouger."""
+    from . import batch as _batch
+    if not _batch.get(name).get("closed"):
+        return "l'envoi est encore ouvert : les remarques s'écriront à sa fermeture."
+    lines = []
+    res = _batch.apply(name, wdb=wdb, log=lines.append)
+    _batch.record_applied(name)           # la passe de fond ne le refait pas derrière
+    return f"{res['lots']} lots annotés, {res['sacs']} Sacs."
+
+
+def _do_batch_order(name, payload, wdb):
+    """« Appliquer cet ordre » : l'ordre de tri choisi sur le téléphone, puis les remarques
+    de tout l'envoi réécrites dans cet ordre."""
+    from . import batch as _batch
+    order = [str(x) for x in ((payload or {}).get("order") or []) if str(x).strip()]
+    if not order:
+        raise RuntimeError("ordre vide dans la demande")
+    now = _batch.set_sort_order(name, order)
+    return "Ordre de tri : " + " → ".join(now) + ". " + _reapply_batch(name, wdb)
+
+
+def _do_batch_recalc(name, wdb):
+    """« Recalculer les remarques » : la même passe que l'auto-apply, mais sur demande."""
+    from . import batch as _batch
+    return ("Ordre de tri : " + " → ".join(_batch.walk_order(name)) + ". "
+            + _reapply_batch(name, wdb))
+
+
 def _do_batch_cfb(name, email):
     """Construire le maître de tout l'envoi, depuis le téléphone.
 
@@ -731,8 +763,17 @@ def process_pending(log=print, backup=True, email=None, wdb=None, force=False):
             elif is_batch:
                 if not bname:
                     raise RuntimeError("envoi non précisé")
-                result = (_do_batch_check(bname) if action == "batch_check"
-                          else _do_batch_cfb(bname, email))
+                if action in ("batch_order", "batch_recalc"):
+                    if _wdb is None:
+                        log("Chargement du catalogue BrickStore (poids)…")
+                        from .weightdb import WeightDB
+                        _wdb = WeightDB()
+                    result = (_do_batch_order(bname, cmd.get("payload"), _wdb)
+                              if action == "batch_order" else _do_batch_recalc(bname, _wdb))
+                elif action == "batch_check":
+                    result = _do_batch_check(bname)
+                else:
+                    result = _do_batch_cfb(bname, email)
             else:
                 folder = _resolve_folder(cmd)
                 if folder is None:
@@ -947,6 +988,12 @@ def main():
     # ... et la liste des sets, que seul le GUI écrivait. Sans elle, GUI fermé, le
     # téléphone affiche indéfiniment la photo du jour où on l'a fermé.
     idx = refresh_phone_index(log=print) if lock.owns() else False
+    if lock.owns():                     # la copie en ligne, une fois tout le reste à jour
+        try:
+            from . import cloud
+            cloud.publish_quietly(log=print)
+        except Exception as e:
+            print(f"  ⚠ base en ligne : {str(e)[:80]}")
     print(f"queue: done={done} errors={errors} pending_left={pending_count()} | "
           f"auto_applied={applied} | index={'réécrit' if idx else 'inchangé'} "
           f"| {lock.describe()}")

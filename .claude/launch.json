@@ -4,8 +4,42 @@
     {
       "name": "phone-harness",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8765", "--directory", "_cfb_debug"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--directory",
+        "_cfb_debug"
+      ],
       "port": 8765
+    },
+    {
+      "name": "boxoffice-site",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/jerem/WebstormProjects/boxoffice-quebec/node_modules/vite/bin/vite.js",
+        "C:/Users/jerem/WebstormProjects/boxoffice-quebec",
+        "--port",
+        "5199",
+        "--strictPort"
+      ],
+      "port": 5199
+    },
+    {
+      "name": "cloud-emulators",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "npx",
+        "-y",
+        "firebase-tools@14.27.0",
+        "emulators:start",
+        "--project",
+        "demo-mljq",
+        "--config",
+        "cloud/firebase.json"
+      ],
+      "port": 5000
     }
   ]
 }

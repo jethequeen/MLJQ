@@ -57,15 +57,36 @@ var GLOBAL_ACTIONS = ['sync_purchases', 'buy_report', 'cfb_inventory', 'end_of_m
                       'check_cookies'];
 // Portee ENVOI : ni un set (pas de dossier) ni un job global (il faut savoir lequel). Le
 // nom de l'envoi voyage dans payload.batch, et le PC le lit la (sortpack/remote.py).
-var BATCH_ACTIONS = ['batch_check', 'batch_cfb'];
+// batch_order : l'ordre de tri choisi ici (payload.order) ; batch_recalc : re-annoter.
+var BATCH_ACTIONS = ['batch_check', 'batch_cfb', 'batch_order', 'batch_recalc'];
 
 
-function doGet() {
+function doGet(e) {
+  // « ?scan=1 » : le bouton « Vérifier les courriels » du PC. L'app ne répond qu'au compte
+  // du propriétaire, donc le PC passe par le navigateur, déjà connecté, plutôt que par un
+  // accès anonyme qu'il faudrait ouvrir et protéger.
+  if (e && e.parameter && e.parameter.scan) return scanPage_();
   // Only 'viewport' is universally allowed by addMetaTag; the other web-app meta tags live
   // inline in page.html (some Apps Script versions reject them here).
   return HtmlService.createHtmlOutputFromFile('page')
     .setTitle('Sort & Pack')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
+}
+
+/** Lance le scan Gmail et dit ce qu'il a vu. Le PC surveille deliveries.json de son côté. */
+function scanPage_() {
+  var msg;
+  try {
+    var r = scanDeliveries();
+    msg = 'Courriels lus : ' + r.shipments + ' expédition(s), ' + r.deliveries
+        + ' livraison(s). Tu peux fermer cet onglet, le PC se met à jour tout seul.';
+  } catch (err) {
+    msg = 'Échec de la vérification : ' + String((err && err.message) || err);
+  }
+  return HtmlService.createHtmlOutput(
+      '<p style="font:18px sans-serif;margin:2em">'
+      + msg.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>')
+    .setTitle('Vérifier les courriels');
 }
 
 // ── Drive JSON helpers ───────────────────────────────────────────────────────
@@ -137,7 +158,8 @@ function getSets() {
       batch_open: !!s.batch_open,
       // Sachets repartis par numero ? Purement physique, donc un geste (finishSeparating),
       // ou deja evident si le set a des sacs numerotes (le PC le deduit).
-      separated: (s.separated === undefined ? true : !!s.separated),
+      // Le geste du telephone compte tout de suite, sans attendre le prochain index du PC.
+      separated: !!e.separated || (s.separated === undefined ? true : !!s.separated),
       // La phase POSEE A LA MAIN (ou par la construction du maitre) : « Prêt pour livraison »
       // ne se devine d'aucun fichier, et sans elle le telephone affiche « Ouverture des sacs »
       // sur un set deja emballe.
@@ -184,8 +206,15 @@ function getSets() {
     return !reg[n].finished;
   }).map(function (n) {
     var c = conso[n] || {};
+    // L'ORDRE DE TRI, comme le PC le lit (batch.walk_order) : les sets choisis d'abord,
+    // puis les autres dans l'ordre declare. Les boites C et les « conso » en dependent.
+    var sets = (reg[n].sets || []).map(String);
+    var first = (reg[n].sort_order || []).map(String).filter(function (x) {
+      return sets.indexOf(x) >= 0;
+    });
+    var order = first.concat(sets.filter(function (x) { return first.indexOf(x) < 0; }));
     return { name: n, closed: !!reg[n].closed, created: reg[n].created || '',
-             sets: (reg[n].sets || []).map(String), cmds: bcmd[n] || {},
+             sets: sets, order: order, cmds: bcmd[n] || {},
              conso_written: !!c.conso_written, conso_done: !!c.conso_done,
              conso_lots: Number(c.conso_lots || 0),
              conso_groups: Number(c.conso_groups || 0),
@@ -461,6 +490,7 @@ function setBags(key, done) {
 }
 
 /** Change a set's phase by hand (mirrors the desktop right-click menu):
+ *   'livre'     → colis recu : leve « En attente de livraison », rien d'autre
  *   'ouverture' → clear sorting + all check-offs   (retour avant le tri)
  *   'trier'     → start sorting (keep any check-offs)
  *   'trie'      → mark every bag sorted (check all)  — needs the bag count from the index */
@@ -498,7 +528,11 @@ function setPhase(key, phase) {
     lock.waitLock(15000);
     var st = readJson_(STATUS_FILE) || {};
     var e = st[key] || {};
-    if (phase === 'ouverture') {
+    if (phase === 'livre') {
+      // Seulement si le set attend ENCORE : une carte perimee ne doit pas effacer une phase
+      // que le PC a fait avancer entre-temps.
+      if (e.status === 'En attente de livraison') delete e.status;
+    } else if (phase === 'ouverture') {
       delete e.status; delete e.bags_done;
     } else if (phase === 'trier') {
       e.status = 'Trier';

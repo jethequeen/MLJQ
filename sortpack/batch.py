@@ -440,16 +440,57 @@ def folder_of(set_no):
     return None
 
 
+def walk_order(name):
+    """L'ORDRE DE TRI du batch : les sets dans l'ordre choisi, puis les autres dans l'ordre
+    déclaré.
+
+    C'est l'ordre dans lequel Phase B longe les sacs, donc celui que les boîtes C supposent :
+    une couleur reste en boîte jusqu'à son dernier sac DANS CET ORDRE, et « conso » veut dire
+    « la boîte contient déjà les pièces des sets d'avant ». Avec l'ordre déclaré seul, trier
+    un set du milieu en premier faisait vider des boîtes que rien n'avait remplies, et les
+    sets d'avant, triés ensuite, remplissaient des boîtes que plus rien ne viderait.
+
+    `sort_order` (registre des batchs) est ce que TU as choisi (`set_sort_order`, depuis le
+    téléphone ou `python -m sortpack.batch order`). Rien ne le devine : l'ordre doit être
+    juste AVANT le premier sac trié, puisque les remarques en dépendent."""
+    b = get(name)
+    sets = [str(s) for s in b.get("sets", [])]
+    first = [str(s) for s in b.get("sort_order", []) if str(s) in sets]
+    return first + [s for s in sets if s not in first]
+
+
+def set_sort_order(name, sets, pin=True):
+    """Fixe l'ordre de tri de l'envoi (ceux qu'on ne nomme pas suivent, dans l'ordre déclaré).
+
+    La passe de fond voit l'ordre changer et ré-annote tout l'envoi dans ce nouvel ordre.
+    `pin=True` épingle en même temps ce qui est déjà écrit : un set commencé sans liste cochée
+    garde ses boîtes et ses Sacs — sans ça, changer l'ordre renumérotait les boîtes C déjà
+    remplies. Rend le nouvel ordre."""
+    data = _read()
+    b = data.get(name)
+    if b is None:
+        raise KeyError(f"batch « {name} » inconnu")
+    known = [str(s) for s in b.get("sets", [])]
+    want = [str(s) for s in sets]
+    bad = [s for s in want if s not in known]
+    if bad:
+        raise ValueError("pas dans l'envoi « %s » : %s" % (name, ", ".join(bad)))
+    b["sort_order"] = list(dict.fromkeys(want))
+    if pin:
+        b["pin"] = True
+    _write(data)
+    return walk_order(name)
+
+
 def folders(name, partial=False):
-    """Les dossiers du batch, dans l'ordre déclaré. Lève si l'un manque : planifier un batch
+    """Les dossiers du batch, dans l'ORDRE DE TRI (voir walk_order). Lève si l'un manque : planifier un batch
     amputé donnerait une numérotation de Sacs qui ne vaut que pour cette exécution.
 
     `partial=True` rend ce qui EST là sans lever — réservé au cas où un PLAN PRÉVISIONNEL
     tient déjà la numérotation (voir plan_inputs) : c'est lui, et non les dossiers présents,
     qui décide alors des Sacs. Sans plan prévisionnel, l'exception reste la bonne réponse."""
-    b = get(name)
     out, missing = [], []
-    for s in b["sets"]:
+    for s in walk_order(name):
         f = folder_of(s)
         (out if f else missing).append(f or s)
     if missing and not partial:
@@ -768,7 +809,7 @@ def settle_phases(log=None, _applied=None):
         if not waiting:
             try:
                 _fs, layout = plan_inputs(name)
-                if _layout_disagrees(name, layout):
+                if not b.get("pin") and _layout_disagrees(name, layout):
                     heal = [s for s in sets
                             if (state.get(s) or {}).get("status") == config.STATUS_TRIER
                             and not _ticked(s)]
@@ -1092,16 +1133,22 @@ def apply(name, wdb=None, backup=None, log=print):
     # On épingle sur la PREUVE PHYSIQUE (liste cochée, restants placés), pas sur la phase :
     # depuis settle_phases, c'est l'application qui fait passer un set à « Trier », donc se
     # fier à la phase reviendrait à refuser d'écrire ce qu'on est justement en train d'écrire.
-    started = [s for s in get(name).get("sets", []) if _ticked(s)]
+    started = [s for s in walk_order(name) if _ticked(s)]
+    # `pin` (registre) : « le tri est engagé » posé à la main, pour un set qu'on a commencé
+    # sans cocher de liste. Même effet qu'une liste cochée : ce qui est écrit fait foi.
+    pinned = bool(started) or bool(get(name).get("pin"))
     if started:
         log("déjà en sac sur %s — plan épinglé : rien ne bouge."
             % ", ".join(str(s) for s in started))
+    elif pinned:
+        log("tri engagé (épinglé à la main) — ce qui est écrit fait foi.")
+    log("ordre de tri : %s" % " → ".join(walk_order(name)))
 
     if getattr(config, "VERIFY_ON_APPLY", True):
         for f in fs:
             verify.before_apply(f, log=log, backup=backup)
 
-    p = build_plan(fs, wdb, pin_sacs=bool(started), pinned_layout=layout,
+    p = build_plan(fs, wdb, pin_sacs=pinned, pinned_layout=layout,
                    pending_keys=pending_keys(name),
                    open_sacs=getattr(config, "BATCH_OPEN_SACS", True))
     _report_layout_conflict(p, layout, started, log)
@@ -1267,13 +1314,19 @@ def auto_apply_action(name, tracked=None):
     if not fs:
         return "skip"                     # aucun sac dans tout l'envoi : rien à annoter
     entry = tracked.get(name)
-    if isinstance(entry, dict) and entry.get("fp") == _coverage_fingerprint(name):
+    order = walk_order(name)
+    # Une entrée d'avant l'ordre de tri n'en porte pas : elle valait pour l'ordre déclaré.
+    was = (entry.get("order") if isinstance(entry, dict) else None) or \
+        [str(s) for s in b.get("sets", [])]
+    reordered = list(was) != order
+    if (not reordered and isinstance(entry, dict)
+            and entry.get("fp") == _coverage_fingerprint(name)):
         return "skip"                     # inchangé depuis qu'on a écrit
     from . import remote as _remote
     # « record » = tout est annoté ET à l'échelle : il n'y a vraiment rien à écrire. Un set
     # fini d'être catalogué mais encore à la quantité de base doit passer par « apply »,
     # c'est cette passe-là qui le multiplie.
-    if (all(_remote.already_remarked(f) for f in fs)
+    if (not reordered and all(_remote.already_remarked(f) for f in fs)
             and not any(_needs_scaling(f) for f in fs)):
         return "record"
     # Quelque chose a bougé il y a quelques secondes : c'est très probablement un sac en
@@ -1311,7 +1364,8 @@ def record_applied(name):
     from . import remote as _remote
     try:
         tracked = _read_json_safe(BATCH_APPLY_FILE)
-        tracked[name] = {"at": _remote._now(), "fp": _coverage_fingerprint(name)}
+        tracked[name] = {"at": _remote._now(), "fp": _coverage_fingerprint(name),
+                         "order": walk_order(name)}
         _remote._write_json(BATCH_APPLY_FILE, tracked)
     except Exception:
         pass
@@ -1359,7 +1413,8 @@ def auto_apply_all(wdb=None, backup=None, log=print):
             continue                     # saisie en cours : sans un mot, le poll tourne
                                          # toutes les 25 s et noierait le journal
         if action == "record":
-            tracked[name] = {"at": _remote._now(), "fp": _coverage_fingerprint(name)}
+            tracked[name] = {"at": _remote._now(), "fp": _coverage_fingerprint(name),
+                             "order": walk_order(name)}
             changed = 1
             log(f"• Auto-apply envoi « {name} » : déjà annoté — rien à réécrire.")
             continue
@@ -1370,7 +1425,8 @@ def auto_apply_all(wdb=None, backup=None, log=print):
                 wdb = WeightDB()
             apply(name, wdb=wdb, backup=backup, log=log)
             done += 1
-            tracked[name] = {"at": _remote._now(), "fp": _coverage_fingerprint(name)}
+            tracked[name] = {"at": _remote._now(), "fp": _coverage_fingerprint(name),
+                             "order": walk_order(name)}
             changed = 1
         except Exception as e:
             log(f"⚠ envoi « {name} » non appliqué : {str(e)[:120]}")
@@ -1695,6 +1751,8 @@ def main():
     sub.add_parser("list")
     c = sub.add_parser("create"); c.add_argument("name"); c.add_argument("sets", nargs="*")
     a = sub.add_parser("add"); a.add_argument("name"); a.add_argument("set")
+    o = sub.add_parser("order", help="ordre de tri : les sets nommés d'abord, puis les autres")
+    o.add_argument("name"); o.add_argument("sets", nargs="*")
     r = sub.add_parser("remove"); r.add_argument("name"); r.add_argument("set")
     s = sub.add_parser("status"); s.add_argument("name")
     pl = sub.add_parser("plan"); pl.add_argument("name")
@@ -1741,6 +1799,11 @@ def main():
     elif args.cmd == "create":
         create(args.name, args.sets)
         print("batch « %s » créé avec %s" % (args.name, ", ".join(args.sets) or "aucun set"))
+    elif args.cmd == "order":
+        if args.sets:
+            print("Ordre de tri : " + " → ".join(set_sort_order(args.name, args.sets)))
+        else:
+            print("Ordre de tri : " + " → ".join(walk_order(args.name)))
     elif args.cmd == "add":
         add(args.name, args.set); print(status(args.name)["pieces"], "pièces dans le batch")
     elif args.cmd == "remove":

@@ -1,0 +1,13 @@
+rules_version = '2';
+// Une seule personne lit, et personne n'écrit : le PC passe par son compte de service, qui
+// n'est pas soumis aux règles. L'étape 2 ouvrira l'écriture sur les documents partagés.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /pc/{doc} {
+      allow read: if request.auth != null
+                  && request.auth.token.email_verified == true
+                  && request.auth.token.email == 'jeremie.queenton@gmail.com';
+      allow write: if false;
+    }
+  }
+}

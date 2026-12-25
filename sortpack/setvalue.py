@@ -75,24 +75,26 @@ def set_value(catalog, pg, set_no, include_extras=False):
         weighted_ratio=(wr_num / wr_den if wr_den else 0.0))
 
 
-def supply_years(rec):
+def supply_years(rec, ours=0):
     """Années nécessaires pour écouler ce qui est en vente, au rythme des 6 derniers mois.
+
+    `ours` : les pièces que NOUS allons ajouter à ce stock (par exemplaire × exemplaires).
 
     `inf` quand rien ne s'est vendu : on ne divise pas par zéro, et « jamais » est bien la
     réponse. `None` quand rien n'est en vente — pas de stock, donc pas de problème de
     stock."""
-    listed = rec.current_qty_new
+    listed = rec.current_qty_new + (ours or 0)
     if not listed:
         return None
     sold = rec.past_six_qty_new
     return float("inf") if sold <= 0 else listed / (sold * 2.0)
 
 
-def supply_factor(rec):
+def supply_factor(rec, ours=0):
     """La part de valeur que garde une pièce vu son stock. 1.0 = intacte."""
     if not getattr(config, "SUPPLY_ADJUST", False):
         return 1.0
-    yrs = supply_years(rec)
+    yrs = supply_years(rec, ours)
     if yrs is None:
         return 1.0
     soft = float(config.SUPPLY_YEARS_SOFT)
@@ -105,7 +107,7 @@ def supply_factor(rec):
     return 1.0 - (1.0 - floor) * (yrs - soft) / (dead - soft)
 
 
-def market_realization(catalog, pg, set_no):
+def market_realization(catalog, pg, set_no, copies=0):
     """Fraction of the part-out you'd realistically realize (0..1]. Two haircuts per part:
     (1) EROSION — real data: if a part is already listed BELOW what it recently sold for,
         value it at that lower current price (a scarce/unpopular new mould-colour whose
@@ -115,13 +117,18 @@ def market_realization(catalog, pg, set_no):
         far its sales fall below DEMAND_HEALTHY (absolute sales, not the sold/listed ratio,
         which is confounded by market size), capped at VELOCITY_FLOOR. VELOCITY_STRENGTH=0
         disables (2), leaving pure erosion.
-    factor = adjusted / base. Returns 1.0 if off or no priced parts. Quantity-independent."""
+    (3) YEARS OF STOCK — see supply_factor. With `copies`, the parts we are about to list
+        join the stock they will compete with (config.SUPPLY_COUNT_OURS); 0 = market only.
+    (2) and (3) don't multiply: the harsher one applies.
+    factor = adjusted / base. Returns 1.0 if off or no priced parts."""
     if not config.REALIZATION_ADJUST:
         return 1.0
     tm = METRICS[config.RECOVERY_BASIS]          # the sold basis (past-six new avg)
     strength = config.VELOCITY_STRENGTH
     healthy = max(1, config.DEMAND_HEALTHY)
     floor = config.VELOCITY_FLOOR
+    if not getattr(config, "SUPPLY_COUNT_OURS", False):
+        copies = 0
     base = adjusted = 0.0
     for part in catalog.inventory(set_no):
         rec = pg.get(part.price_key())
@@ -139,7 +146,7 @@ def market_realization(catalog, pg, set_no):
         if strength > 0:                                     # (2) thin-demand drift
             health = min(1.0, rec.past_six_qty_new / healthy)
             soft = max(floor, 1.0 - strength * (1.0 - health))
-        soft = min(soft, supply_factor(rec))                 # (3) années de stock
+        soft = min(soft, supply_factor(rec, part.qty * copies))   # (3) années de stock
         price *= soft
         base += part.qty * sold
         adjusted += part.qty * price

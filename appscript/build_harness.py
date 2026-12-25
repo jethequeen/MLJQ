@@ -49,7 +49,8 @@ for s in idx.get("sets", []):
         "base": s.get("base_status"), "bags": bags, "done": done,
         "cataloguing": bool(s.get("cataloguing")),
         "batch": s.get("batch") or "", "batch_open": bool(s.get("batch_open")),
-        "separated": True if s.get("separated") is None else bool(s.get("separated")),
+        "separated": bool(e.get("separated")) or s.get("separated") is None
+                     or bool(s.get("separated")),
         "phase": e.get("status") or "",
         "sorting": (e.get("status") == "Trier") or len(done) > 0,
         "has_inventory": True if s.get("has_inventory") is None else bool(s.get("has_inventory")),
@@ -88,6 +89,11 @@ for n in sorted(reg):
     batches.append({"name": n, "closed": bool(reg[n].get("closed")),
                     "created": reg[n].get("created") or "",
                     "sets": [str(x) for x in (reg[n].get("sets") or [])],
+                    # l'ordre de tri, comme getSets le calcule (sort_order d'abord)
+                    "order": (lambda st, fo: fo + [x for x in st if x not in fo])(
+                        [str(x) for x in (reg[n].get("sets") or [])],
+                        [str(x) for x in (reg[n].get("sort_order") or [])
+                         if str(x) in [str(y) for y in (reg[n].get("sets") or [])]]),
                     "cmds": bcmd.get(n, {}),
                     "conso_written": bool(c.get("conso_written")),
                     "conso_done": bool(c.get("conso_done")),
@@ -142,14 +148,19 @@ window.addEventListener('error', function(e){
     var api = {_ok:null, _fail:null};
     api.withSuccessHandler = function(f){ api._ok = f; return api; };
     api.withFailureHandler = function(f){ api._fail = f; return api; };
-    api.getSets = function(){ reply.call(api, {generated:HARNESS.generated,
-      sets:HARNESS.sets, batches:HARNESS.batches}); };
+    // Une copie, comme le vrai serveur : la page modifie ses sets sur place.
+    api.getSets = function(){ reply.call(api, JSON.parse(JSON.stringify({
+      generated:HARNESS.generated, sets:HARNESS.sets, batches:HARNESS.batches}))); };
+    function one(k){ return HARNESS.sets.filter(function(s){ return s.key === k; })[0] || {}; }
     api.getRestants = function(n){ reply.call(api,
       HARNESS.restants[String(n)] || {ok:false, error:'pas de liste pour ' + n}, 60); };
     api.getDashboard = function(){ reply.call(api, HARNESS.dash); };
     api.setBags = function(){ reply.call(api, {ok:true}); };
-    api.setPhase = function(){ reply.call(api, {ok:true}); };
-    api.finishSeparating = function(){ reply.call(api, {ok:true}); };
+    api.setPhase = function(k, p){
+      window.__ERRORS__.push('[setPhase] ' + k + ' ' + p);
+      if(p === 'livre' || p === 'ouverture') one(k).phase = '';
+      reply.call(api, {ok:true}); };
+    api.finishSeparating = function(k){ one(k).separated = true; reply.call(api, {ok:true}); };
     api.closeBatch = function(){ reply.call(api, {ok:true}); };
     api.scanDeliveries = function(){
       window.__ERRORS__.push('[scanDeliveries]');

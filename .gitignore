@@ -38,3 +38,11 @@ set_status.json
 
 # Worktrees de Claude Code : des dépôts git à part entière, jamais à versionner ici.
 .claude/worktrees/
+
+# App en ligne : assemblee par cloud/build.py.
+cloud/public/
+cloud/.firebase/
+*-debug.log
+# Une cle de compte de service ne vit jamais ici (voir sortpack/cloud.py).
+firebase-key*.json
+*-firebase-adminsdk-*.json
