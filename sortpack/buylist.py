@@ -52,7 +52,7 @@ def rank(cat, pg, offers, exclude_ids=None, budget=None):
     # sold at both Amazon and Costco yields two rows, source "amazon" and "costco"; no
     # merge, no "both"). The valuation only depends on the set, so cache it per set.
     valcache = {}                      # canonical set_id -> SetValue
-    dfcache = {}                        # canonical set_id -> price-erosion realization
+    dfcache = {}                        # (set_id, copies) -> realization factor
     piececache = {}                    # canonical set_id -> pieces per copy
 
     def _copies(src):
@@ -81,11 +81,11 @@ def rank(cat, pg, offers, exclude_ids=None, budget=None):
             valcache[k] = v
         return v
 
-    def _df(set_no):
-        k = cat.set_info(set_no).set_id
+    def _df(set_no, copies):
+        k = (cat.set_info(set_no).set_id, copies)
         d = dfcache.get(k)
         if d is None:
-            d = setvalue.market_realization(cat, pg, set_no)
+            d = setvalue.market_realization(cat, pg, set_no, copies)
             dfcache[k] = d
         return d
 
@@ -110,7 +110,8 @@ def rank(cat, pg, offers, exclude_ids=None, budget=None):
         # a Costco bundle recovers the main set PLUS its bonus set(s) for the one price;
         # each set's recovery is haircut by its own price-erosion realization factor.
         raw_recovery = v.recovery_value
-        recovery_usd = v.recovery_value * _df(set_no)
+        copies = _copies(source)
+        recovery_usd = v.recovery_value * _df(set_no, copies)
         bonus_ids = []
         for b in (bonus or "").split(","):
             b = b.strip()
@@ -118,7 +119,7 @@ def rank(cat, pg, offers, exclude_ids=None, budget=None):
                 continue
             bv = _value(b)
             raw_recovery += bv.recovery_value
-            recovery_usd += bv.recovery_value * _df(b)
+            recovery_usd += bv.recovery_value * _df(b, copies)
             bonus_ids.append(b)
         realization = recovery_usd / raw_recovery if raw_recovery else 1.0
         net = recovery_usd * rate * keep          # realization + erosion, net of fee, CAD
@@ -128,7 +129,6 @@ def rank(cat, pg, offers, exclude_ids=None, budget=None):
         profit = net - cost
         annual_profit = profit * 12.0 / months if months else 0.0
         si = v.set_info
-        copies = _copies(source)
         per_copy = _pieces(set_no) + sum(_pieces(b) for b in bonus_ids)
         name = si.name + (" + " + "+".join(bonus_ids) if bonus_ids else "")
         cands.append(Candidate(

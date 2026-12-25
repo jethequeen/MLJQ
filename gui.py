@@ -472,6 +472,9 @@ class App:
                    command=self.open_folder).pack(side="right", padx=6)
         ttk.Button(top, text="🗂 Suivi du tri",
                    command=self.open_sort_tracker).pack(side="right")
+        self._mail_btn = ttk.Button(top, text="📬 Vérifier les courriels",
+                                    command=self.check_mail)
+        self._mail_btn.pack(side="right", padx=6)
 
         # Status bar first (bottom), then a resizable vertical split fills the rest so the
         # set list and the output share space dynamically (drag the divider to taste).
@@ -1427,6 +1430,42 @@ class App:
             self.root.after(int(getattr(config, "REMOTE_POLL_SECONDS", 25)) * 1000,
                             self._poll_remote)
 
+    # ------------------------------------------------------------------ livraisons
+    def check_mail(self):
+        """Lance le scan Gmail sans attendre l'heure (même geste que sur le téléphone).
+
+        Le scan vit dans Apps Script, qui ne répond qu'au compte du propriétaire : on l'ouvre
+        dans le navigateur, puis on guette le nouveau deliveries.json que Drive rapporte."""
+        import time
+        import webbrowser
+        from sortpack import deliveries
+        before = deliveries.feed().get("generated")
+        if not webbrowser.open(config.PHONE_APP_URL + "?scan=1"):
+            self.status("Impossible d'ouvrir le navigateur.")
+            return
+        self._mail_btn.config(state="disabled")
+        self.status("Courriels en cours de lecture…")
+        self._wait_mail(before, time.monotonic() + config.MAIL_SCAN_TIMEOUT_SECONDS)
+
+    def _wait_mail(self, before, deadline):
+        import time
+        from sortpack import deliveries
+        waiting = {k for k, e in _load_state().items()
+                   if e.get("status") == config.STATUS_LIVRAISON}
+        if deliveries.feed().get("generated") not in (None, before):
+            self._mail_btn.config(state="normal")
+            self.refresh()                  # `refresh` apparie et fait tomber les phases
+            state = _load_state()
+            freed = sorted(k for k in waiting
+                           if (state.get(k) or {}).get("status") != config.STATUS_LIVRAISON)
+            self.status("Courriels lus — colis arrivé : " + ", ".join(freed) if freed else
+                        "Courriels lus — aucun set débloqué.")
+        elif time.monotonic() > deadline:
+            self._mail_btn.config(state="normal")
+            self.status("Pas de réponse du scan — regarde l'onglet ouvert dans le navigateur.")
+        else:
+            self.root.after(3000, lambda: self._wait_mail(before, deadline))
+
     def _set_manual_status(self, name, new_status):
         """Pose à la main une phase que les fichiers ne peuvent pas deviner.
 
@@ -1479,7 +1518,10 @@ class App:
                          command=lambda: self._set_manual_status(name, config.STATUS_SEPARER))
         menu.add_command(label="Marquer « Trier »",
                          command=lambda: self._set_manual_status(name, config.STATUS_TRIER))
-        menu.add_command(label="Remettre avant le tri",
+        waiting = ((_load_state().get(_status_key(name)) or {}).get("status")
+                   == config.STATUS_LIVRAISON)
+        # Même geste (effacer la phase posée), mais il n'a pas le même sens selon le moment.
+        menu.add_command(label="Colis livré" if waiting else "Remettre avant le tri",
                          command=lambda: self._set_manual_status(name, "_reset"))
         menu.add_separator()
         menu.add_command(label="📂 Ouvrir le dossier", command=self.open_folder)
@@ -2066,30 +2108,36 @@ class App:
         def save():
             ca = ca_txt.get("1.0", "end").strip()
             us = us_txt.get("1.0", "end").strip()
-            updated = []
-            if ca:
-                cfb.set_cookie("CA", ca)
-                updated.append("CA")
-            if us:
-                cfb.set_cookie("US", us)
-                updated.append("US")
-            if not updated:
+            pasted = [(s, v) for s, v in (("CA", ca), ("US", us)) if v]
+            if not pasted:
                 status.config(text="Rien à enregistrer (les deux champs sont vides).",
                               foreground="gray")
                 return
-            status.config(text="Enregistré. Vérification en cours…", foreground="gray")
+            status.config(text="Envoi au site et vérification…", foreground="gray")
 
             def work():
-                results = cfb.check_and_alert(sources=tuple(updated), email=False,
-                                              log=lambda m: None)
+                # set_cookie sends it to the Netlify site (the one store both projects
+                # read), which checks it against the portal before keeping it.
+                results = []
+                for s, v in pasted:
+                    try:
+                        cfb.set_cookie(s, v)
+                        results.append({"source": s, "ok": True})
+                    except Exception as e:
+                        results.append({"source": s, "ok": False, "error": str(e)})
+                updated = [r["source"] for r in results if r["ok"]]
+                if updated:
+                    cfb.check_and_alert(sources=tuple(updated), log=lambda m: None)
                 ok = all(r["ok"] for r in results)
-                msg = " · ".join(f"{r['source']} : {'OK' if r['ok'] else 'échec'}"
+                msg = " · ".join(f"{r['source']} : {'OK' if r['ok'] else 'refusé'}"
                                  for r in results)
                 def show():
                     if win.winfo_exists():
                         status.config(text=("✓ " if ok else "⚠ ") + msg,
                                       foreground=("#137333" if ok else "#c5221f"))
-                    self.log(f"Cookies mis à jour : {', '.join(updated)} — {msg}")
+                    self.log(f"Cookies : {msg}"
+                             + "".join(f" — {r['source']} : {r['error'][:90]}"
+                                       for r in results if not r["ok"]))
                     _refresh_mobile("check_cookies")
                     self.status("Cookies valides." if ok else "Un cookie ne fonctionne pas.")
                 self.output.after(0, show)

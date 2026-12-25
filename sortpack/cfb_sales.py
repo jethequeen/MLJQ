@@ -243,7 +243,7 @@ def catch_up(vendor=None, sources=("CA", "US"), anchor=None, commit=False, log=p
     """Post EVERY complete week from the anchor (config.CFB_SALES_ANCHOR) to the most recent
     finished week that isn't already posted — so a laptop closed for weeks backfills all the
     missed weeks with correct per-week date ranges. Idempotent (won't double-post). On an
-    expired cookie it emails once and leaves those weeks pending for the next run. Dry-run
+    expired cookie it leaves those weeks pending (the Netlify site sends the alert) for the next run. Dry-run
     unless commit=True."""
     from .history import HistoryDB
     from . import sheet
@@ -257,13 +257,6 @@ def catch_up(vendor=None, sources=("CA", "US"), anchor=None, commit=False, log=p
                 f"rien à faire (crée le vendeur, ou passe --vendor).")
             return {"note": f"vendeur {want} inexistant", "posted": [], "auth_failed": []}
     except CfbAuthError as e:
-        if commit:
-            try:
-                sheet.send_alert("Cookie CFB expiré (ventes)",
-                                 f"Rattrapage des ventes impossible — cookie expiré ({e}). "
-                                 f"Mets-le à jour via « Nouveaux cookies ».")
-            except Exception:
-                pass
         log(f"Cookie CFB expiré — {e}")
         return {"note": "cookie expiré", "posted": [], "auth_failed": ["CA"]}
     except Exception as e:
@@ -305,16 +298,10 @@ def catch_up(vendor=None, sources=("CA", "US"), anchor=None, commit=False, log=p
             f = _shift(f, 7)
     finally:
         h.close()
-    if auth_failed and commit:
-        try:
-            sheet.send_alert(
-                f"Cookie CFB expiré (ventes {', '.join(sorted(auth_failed))})",
-                f"Des ventes n'ont pas été postées au Journal — cookie(s) "
-                f"{', '.join(sorted(auth_failed))} expiré(s). Mets-les à jour via "
-                f"« Nouveaux cookies » puis relance : le rattrapage postera les semaines "
-                f"en attente.")
-        except Exception as e:
-            log(f"  ⚠ alerte non envoyée : {str(e)[:80]}")
+    if auth_failed:
+        # No email: the Netlify site sends the single expiry alert for the shared cookie.
+        log(f"Cookie(s) {', '.join(sorted(auth_failed))} expiré(s) — semaines laissées en "
+            f"attente ; elles partiront au prochain passage après le nouveau cookie.")
     return {"anchor": anchor_fri, "through": last_fri, "posted": posted,
             "auth_failed": sorted(auth_failed), "post_failed": sorted(post_failed)}
 

@@ -494,6 +494,31 @@ Même règle : tirer, comparer `Requests.js` à `CFB_email.gs`, copier, `clasp p
 `clasp version`, puis `clasp redeploy <id> --versionNumber <n>` sur le déploiement dont l'URL
 est `BUY_REPORT_POST_URL` (jamais un nouveau).
 
+## La nouvelle app en direct (Firebase) — étape 1 sur 4
+
+Le but : une app qui se met à jour seule, au lieu de JSON relus sur Drive. Chaque donnée a
+**un seul propriétaire** — remplir la base après chaque tâche du PC écraserait ce qu'on vient
+de toucher au téléphone.
+
+| Étape | Contenu | État |
+|---|---|---|
+| 1 | Le PC publie, la nouvelle app regarde (lecture seule) | code prêt |
+| 2 | Phases, sacs cochés et envois modifiables en direct des deux côtés | à faire |
+| 3 | Demandes au PC, cataloguage photo, achats | à faire |
+| 4 | Essai sur un vrai envoi, puis retrait de l'app Apps Script | à faire |
+
+* `sortpack/cloud.py` — publie `_app/*.json` dans Firestore (`pc/<nom>`), à la fin de chaque
+  passe de `python -m sortpack.remote`, sur la machine propriétaire seulement, et seulement ce
+  qui a changé. Sans clé ni réseau, la passe continue sans lui.
+* `cloud/build.py` — assemble `cloud/public/` à partir de la page ACTUELLE et des fonctions de
+  lecture du `.gs`. Rien n'est recopié à la main. Il s'arrête si le jeton du `.gs` allait sortir.
+* `cloud/firestore.rules` — un seul compte Google lit, personne n'écrit.
+
+Sur la machine propriétaire : la clé du compte de service dans `~/.mljq/firebase-key.json`
+(**jamais dans ce dossier**, il est sur Drive), puis `py -3 -m pip install google-cloud-firestore`.
+
+Essai local : `python cloud/build.py`, puis `cloud-emulators` dans `.claude/launch.json`.
+
 ## Le poller en tâche planifiée (et la fin des redémarrages)
 
 Le GUI traitait la file du téléphone tant qu'il était ouvert — et gardait ses modules Python
@@ -698,6 +723,25 @@ et non par plan.
 - les boîtes **D disparaissent**. Phase A place déjà toutes les couleurs d'un moule dans le
   MÊME Sac, donc elles s'y retrouvent d'elles-mêmes. Garder D obligeait à retrouver le bon
   sac parmi 108 à chaque couleur finie, pour exactement le même nombre de gestes.
+
+### L'ordre de tri des sets (2026-12-20)
+
+Les boîtes C traversent les sets : une couleur y attend jusqu'à son dernier sac **dans
+l'ordre de tri**, et « conso » veut dire « la boîte contient déjà les pièces des sets
+d'avant ». Trier un set du milieu en premier faisait vider des boîtes que rien n'avait
+remplies (vu sur l'envoi 3, commencé par 77263 alors qu'il était troisième).
+
+L'ordre se **choisit avant de trier**, puisque les remarques en dépendent :
+
+* téléphone — écran de l'envoi, bloc « Ordre de tri » : ▲▼ puis « Appliquer cet ordre » ;
+  « Recalculer les remarques » réécrit l'envoi sur demande ;
+* PC — `py -3 -m sortpack.batch order 3 77263 77059` (les sets non nommés suivent dans
+  l'ordre déclaré ; sans liste, affiche l'ordre).
+
+Le registre garde `sort_order` et `pin`. Changer l'ordre **épingle** l'envoi : les boîtes C
+et les Sacs déjà écrits restent, une couleur déjà partie dans son Sac y va directement dans
+les autres sets, et le reste se recalcule dans le nouvel ordre. Rien ne devine l'ordre à
+partir des sacs cochés : il faut des remarques justes avant le premier sac trié.
 
 ### Quand l'envoi est-il complet ?
 
@@ -1321,6 +1365,14 @@ colis*, *prévue pour aujourd'hui*, *d'ici une heure*) ne disent pas que la boî
 le téléphone lance le scan, et le PC fait tomber la phase à sa prochaine passe. La carte se
 recharge toute seule 75 secondes plus tard.
 
+**Quand la boîte est là et que le courriel ne suit pas**, **Colis livré** (sur la carte du
+téléphone et dans sa pastille ; clic droit sur le PC) lève l'attente à la main. Le set passe
+à « Séparer les sacs », puis « Séparation terminée » mène au cataloguage.
+
+Sur le PC, **📬 Vérifier les courriels** (en haut de la fenêtre) ouvre la même app avec
+`?scan=1` dans le navigateur — elle n'accepte que le compte du propriétaire — puis guette
+`deliveries.json` et rafraîchit la liste dès que Drive le rapporte.
+
 ### Ce que ça ne peut pas faire
 
 * **Tous les colis ne passent pas par Intelcom.** Un set livré par un autre transporteur ne
@@ -1565,6 +1617,14 @@ ventes absolues ignorent le stock. Les années de stock donnent 2,5 ans à la co
 décote sous **10 ans**, descente linéaire jusqu'à **15 %** à **40 ans**, plancher ensuite.
 Le plancher n'est pas zéro parce que CFB achète en lot : même une pièce qui ne partira pas
 seule vaut quelque chose dans la masse.
+
+**Nos propres exemplaires comptent dans le stock** (`SUPPLY_COUNT_OURS`, 2026-12-18). La
+formule ne regardait que les autres vendeurs, alors qu'on arrive avec dix exemplaires d'un
+coup : `années = (en_vente + par_set × exemplaires) / (vendus_6_mois × 2)`. Mêmes seuils, donc
+rien ne change pour une pièce courante. Mesuré avant activation, sur les prix du portable
+(anciens, mais identiques des deux côtés) : la moitié des candidats bouge de moins de 0,3 %,
+179 candidats deviennent 173, et des 13 achats réels seuls 77059 (−27 %, ROI 2,98 → 2,17) et
+72151 (−6 %) bougent vraiment. Aucun ne passe sous `ROI_FLOOR`.
 
 **Elle ne se multiplie pas avec la décote de demande — on prend la plus sévère des deux.**
 Les deux mesurent le même fait (la demande est molle) par deux chemins ; les multiplier
