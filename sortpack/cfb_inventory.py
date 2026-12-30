@@ -153,7 +153,7 @@ def _cookie(source):
 
 def _login_reason(final_url, body):
     """A reason string if the response looks like the login page, else None."""
-    if re.search(r"/(login|sign[_-]?in|sessions|users/sign_in)\b", final_url or "", re.I):
+    if re.search(r"/(log[_-]?in|sign[_-]?in|sessions|users/sign_in)\b", final_url or "", re.I):
         return "redirigé vers login"
     has_report = re.search(r"inventory_vendor|vendor_report|batch", body or "", re.I)
     has_pw = re.search(r'<input[^>]+type=["\']?password', body or "", re.I)
@@ -208,11 +208,68 @@ def _request(opener, source, path, data=None, timeout=60):
         return resp.read().decode("utf-8", "replace"), resp.geturl(), resp.status
 
 
+_RENEWED = set()       # sources already renewed by the site in this process
+
+
+def renew_cookie(source):
+    """Ask the Netlify site to sign in again for `source` (it holds the password; we
+    never see it) and take the fresh cookie it hands back. Returns the cookie. Raises
+    CfbAuthError when the site can't: no password configured, or the portal refused."""
+    import json
+    from . import config
+    from .history import HistoryDB
+    from .untreated import _netlify_token
+    token = _netlify_token()
+    if not token:
+        raise CfbAuthError(source, "pas de jeton Netlify pour demander un nouveau cookie")
+    req = urllib.request.Request(
+        config.NETLIFY_CFB_COOKIES_URL, data=json.dumps({"renew": source}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            reply = json.loads(resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode("utf-8", "replace")).get("error")
+        except Exception:
+            detail = None
+        raise CfbAuthError(source, f"renouvellement refusé par le site ({detail or e.code})")
+    except Exception as e:
+        raise CfbAuthError(source, f"site injoignable pour le renouvellement ({str(e)[:60]})")
+    cookie = reply.get(source)
+    if not cookie:
+        raise CfbAuthError(source, "le site n'a pas rendu de cookie")
+    _CENTRAL["cookies"] = {k: reply.get(k) for k in SOURCES}
+    h = HistoryDB()
+    try:
+        h.set_meta(f"cfb_cookie_{source}", cookie)
+        h.set_meta(f"cfb_status_{source}", "ok")
+    finally:
+        h.close()
+    return cookie
+
+
+def _reseed(opener, source, cookie):
+    """Swap the cookie in an existing opener's jar (callers hold on to their opener)."""
+    host = urllib.parse.urlparse(SOURCES[source]["base"]).hostname
+    for hnd in opener.handlers:
+        if isinstance(hnd, urllib.request.HTTPCookieProcessor):
+            hnd.cookiejar.clear()
+            _seed_jar(hnd.cookiejar, cookie, host)
+
+
 def _fetch(opener, source, path, data=None, timeout=60):
-    """GET/POST + auth check. Returns (html, final_url); raises CfbAuthError on login bounce."""
+    """GET/POST + auth check. Returns (html, final_url); raises CfbAuthError on login bounce.
+    A GET that bounces asks the site for a fresh cookie once per process and retries —
+    GET only: a POST carries the old session's CSRF token, and every flow GETs its form
+    first, so that GET is where the renewal happens."""
     text, final_url, status = _request(opener, source, path, data, timeout)
     reason = _login_reason(final_url, text)
     if reason or status in (401, 403):
+        if data is None and source not in _RENEWED:
+            _RENEWED.add(source)
+            _reseed(opener, source, renew_cookie(source))
+            return _fetch(opener, source, path, data, timeout)
         raise CfbAuthError(source, reason or f"HTTP {status}")
     return text, final_url
 
