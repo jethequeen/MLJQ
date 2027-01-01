@@ -958,6 +958,21 @@ def auto_apply_ready(log=print, wdb=None, backup=True):
     return n
 
 
+def label_folders(log=print):
+    """« (en cours) » sur le dossier du set à trier (batch.label_folders) — seulement sur la
+    machine propriétaire, et jamais pendant qu'un autre processus d'ici écrit dans ces
+    dossiers. Best-effort : un nom de dossier ne doit pas arrêter la passe."""
+    log = _safe_logger(log)
+    if not lock.owns() or lock.single_instance() is None:
+        return 0
+    try:
+        from . import batch as _batch
+        return _batch.label_folders(log=log)
+    except Exception as e:
+        log(f"  ⚠ dossiers non renommés : {str(e)[:80]}")
+        return 0
+
+
 def has_work():
     """True if there's anything for the PC to do now (a queued request, or a set waiting to
     be written). Cheap — used by the GUI poll to decide."""
@@ -984,6 +999,7 @@ def main():
     email = False if args.no_email else None
     done, errors = process_pending(backup=backup, email=email, force=args.take_lock)
     applied = 0 if args.no_auto_apply else auto_apply_ready(backup=backup)
+    label_folders()                     # avant l'index : il porte le nom des dossiers
     mobile.maybe_write_dashboard()      # keep the phone's Finances tab from going stale
     # ... et la liste des sets, que seul le GUI écrivait. Sans elle, GUI fermé, le
     # téléphone affiche indéfiniment la photo du jour où on l'a fermé.

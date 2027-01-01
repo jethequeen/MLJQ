@@ -18,6 +18,7 @@ from collections import defaultdict
 
 from . import config
 from . import bsx
+from . import categories
 
 
 # --- Remark label helpers ----------------------------------------------------
@@ -220,6 +221,7 @@ def existing_labels(bags):
       dbin       {mould: D box number}        — the box that mould's colour-bag is IN
       terminal   {key: Sac number}            — occurrences already sent to their Sac, in a
                                                 bag EARLIER than the key's last one
+      term_at    {key: bag index}             — that bag, for the keys of `terminal`
 
     The box NUMBERS matter as much as the Sacs. They are allocated during the walk from a
     capacity that depends on how many lots consolidate in the whole set, so adding one lot can
@@ -254,7 +256,8 @@ def existing_labels(bags):
     terminal = {k: sac[k] for k, b in term_at.items() if b < last_at.get(k, b)}
     # (b is the earliest terminal bag; comparing it to the key's last bag stays true once the
     # later occurrence has been written with its Sac too, which is when a max() would fail.)
-    return {"sac": sac, "cbin": cbin, "dbin": dbin, "terminal": terminal}
+    return {"sac": sac, "cbin": cbin, "dbin": dbin, "terminal": terminal,
+            "term_at": {k: term_at[k] for k in terminal}}
 
 
 def pinned_sac_of(pinned, meta):
@@ -534,8 +537,13 @@ def build_plan(set_folder, wdb, pin_sacs=False, open_sacs=False, pinned_layout=N
         if meta[k].get("category_name"):
             cat_by_item.setdefault(k[0], meta[k]["category_name"])
     for k in meta:
-        if not meta[k].get("category_name") and k[0] in cat_by_item:
-            meta[k] = dict(meta[k], category_name=cat_by_item[k[0]])
+        if not meta[k].get("category_name"):
+            # No sister lot knows it either: ask the catalog, as the phone's sac_locator does,
+            # so the Sac announced and the Sac written come from the same sort key.
+            cname = cat_by_item.get(k[0]) or categories.category_of(k[0])[1]
+            if cname:
+                cat_by_item[k[0]] = cname
+                meta[k] = dict(meta[k], category_name=cname)
 
     # Weights.
     weight_g = {k: (wdb.weight(k[0], meta[k]["item_name"]) or 0.0) for k in meta}
@@ -556,11 +564,18 @@ def build_plan(set_folder, wdb, pin_sacs=False, open_sacs=False, pinned_layout=N
     # a bag that was already full makes it heavier, it does not renumber the shelf. A
     # forecast (pinned_layout) sits UNDER that: the bags' own remarks overrule it.
     labels = existing_labels(bags) if pin_sacs else {"sac": {}, "cbin": {}, "dbin": {},
-                                                      "terminal": {}}
+                                                      "terminal": {}, "term_at": {}}
     pinned = {k: n for k, n in (pinned_layout or {}).items() if k in meta}
     pinned.update({k: n for k, n in labels["sac"].items() if k in meta})
     # Colours already sent to their Sac in an earlier bag: done, whatever turns up later.
     straight = {k for k in labels["terminal"] if k in meta}
+    # In a BATCH, "done" starts AT the bag that sends the colour to its Sac, not before it.
+    # The bags ahead of it may have put pieces in a C box, and that very bag is the one told
+    # to empty it: rewriting it as a bare "Sac 09" left those pieces in the box with no
+    # remark, anywhere, saying to take them out (seen when the sort order changed: 19 lots on
+    # envoi 3). So the lifecycle runs normally up to that bag, and only what comes AFTER
+    # joins the Sac directly. (Single sets keep the old rule: their D boxes rely on it.)
+    done_at = {k: b for k, b in labels["term_at"].items() if k in straight} if open_sacs else {}
     sac_of, num_sacs = flow_sacs(meta, total_qty, weight_g, pinned=pinned)
 
     # --- Phase B: walk bags in order, emit remarks (C -> B -> Sac lifecycle) ---
@@ -571,6 +586,9 @@ def build_plan(set_folder, wdb, pin_sacs=False, open_sacs=False, pinned_layout=N
     # A colour already bagged in an earlier pass never "spans": its extra pieces join the Sac
     # its first ones are already in, rather than being staged in a box after the fact.
     spans = {k: (len(bags_with[k]) > 1 and k not in straight) for k in meta}
+    for k, b in done_at.items():
+        color_last[k] = b
+        spans[k] = min(bags_with[k]) < b
 
     # Les couleurs qu'un set non catalogue apportera encore ne FINISSENT PAS ici : on leur
     # donne un « dernier sac » qu'aucun indice n'atteint, donc chaque occurrence retombe dans
@@ -617,7 +635,7 @@ def build_plan(set_folder, wdb, pin_sacs=False, open_sacs=False, pinned_layout=N
     # each row names its siblings, so the sorter knows to go find them.
     mould_fin_colors = defaultdict(lambda: defaultdict(list))   # mould -> bag -> [colours]
     for k in meta:
-        if k not in straight:
+        if k not in straight or k in done_at:
             mould_fin_colors[mould_key(k)][color_last[k]].append(meta[k]["color_name"])
 
     def _siblings_now(k, bag_i):
@@ -671,8 +689,8 @@ def build_plan(set_folder, wdb, pin_sacs=False, open_sacs=False, pinned_layout=N
 
             # Already bagged in an earlier pass: every occurrence just joins that Sac. No
             # C box (its pieces are not waiting anywhere) and no D box (its grouping is done).
-            if k in straight:
-                remarks[path][row] = completed.setdefault(k, _sac(sac_of[k]))
+            if k in straight and bi > done_at.get(k, -1):
+                remarks[path][row] = _sac(sac_of[k])
                 continue
 
             # Colour still being collected in later bags -> stage in a C bin (single-step).
@@ -787,4 +805,7 @@ def build_plan(set_folder, wdb, pin_sacs=False, open_sacs=False, pinned_layout=N
             "mould_colors": mould_colors, "bags_with": bags_with,
             "is_multi": is_multi, "spans": spans, "color_last": color_last,
             "mould_color_names": mould_color_names, "needs_dbox": needs_dbox,
-            "cbin": cbin, "bbin": bbin}
+            "cbin": cbin, "bbin": bbin,
+            # the forecast as given, INCLUDING the lots no bag holds yet: a leftover is not in
+            # sac_of, but its Sac may well be reserved here (see restants.sac_locator)
+            "pinned_layout": dict(pinned_layout or {})}

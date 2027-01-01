@@ -86,6 +86,11 @@ def _folder_for(catalog, canonical_set_id, log=print):
     name = _BAD_FS.sub("", si.name or "").strip()
     path = os.path.join(_parent_folder_for(number, log=log),
                         f"{number} - {name}".rstrip(" -"))
+    # Racheté pendant qu'on le trie : son dossier porte « (en cours) » (batch.label_folders),
+    # en créer un second à côté couperait le set en deux.
+    marked = path + (getattr(config, "FOLDER_CURRENT_SUFFIX", "") or "")
+    if os.path.isdir(marked):
+        path = marked
     os.makedirs(path, exist_ok=True)
     _ensure_inventory_file(catalog, canonical_set_id, path, log=log)
     return path

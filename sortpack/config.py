@@ -763,6 +763,10 @@ BATCH_AUTO_APPLY = True
 # rien a chaque tour. L'attente ne retarde que l'ecriture automatique — le bouton
 # « Appliquer le batch » n'en tient aucun compte.
 BATCH_APPLY_QUIET_SECONDS = 120
+# Ajoute au nom du dossier du set a trier MAINTENANT dans chaque envoi ferme (batch.
+# label_folders) : le premier, dans l'ordre de tri, dont tous les sacs ne sont pas coches.
+# Vide = on ne touche pas aux noms de dossiers.
+FOLDER_CURRENT_SUFFIX = " (en cours)"
 
 # --- Per-set quantity multiplication (at Apply time) -------------------------
 # The numbered bag .bsx now arrive at BASE quantities (x1 per copy of the set).

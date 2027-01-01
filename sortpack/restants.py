@@ -114,12 +114,19 @@ def _document(currency, item_texts, multiplier_stamp=None):
 def sac_locator(plan):
     """A function key -> destination Sac, for ANY part of the set.
 
-    A part that never made it into a numbered bag has no Sac of its own, so it inherits its
-    mould's Sac if a sister colour has one (a mould is always packed in one Sac), else the Sac
-    of its nearest neighbour in the plan's own order (category -> name -> colour) — the parts
-    it would have been packed beside. Same rule as plan.pinned_sac_of, so what the phone
-    predicts is what a placement actually writes."""
+    A part that never made it into a numbered bag has no Sac of its own. In an envoi the plan
+    previsionnel usually RESERVED one, and that is what a placement will write, so it comes
+    first. Otherwise it inherits its mould's Sac if a sister colour has one (a mould is always
+    packed in one Sac), else the Sac of its nearest neighbour in the plan's own order
+    (category -> name -> colour) — the parts it would have been packed beside. Same rules, in
+    the same order, as plan.build_plan, so what the phone predicts is what a placement
+    actually writes.
+
+    A leftover often has no <CategoryName> (BrickStore never opened the inventory file), and a
+    blank sorts ahead of everything: 3023pb16L was announced « Sac 01 », then written Sac 12."""
+    from . import categories
     sac_of, meta = plan["sac_of"], plan["meta"]
+    layout = plan.get("pinned_layout") or {}
     keys = sorted(sac_of, key=lambda kk: _sort_tuple(meta[kk]))
     sortkeys = [_sort_tuple(meta[kk]) for kk in keys]
     sacs = [sac_of[kk] for kk in keys]
@@ -130,11 +137,15 @@ def sac_locator(plan):
     def dest(k, item):
         if k in sac_of:
             return sac_of[k]
+        if k in layout:
+            return layout[k]
         if not sacs:
             return 1
         m = mould_key(k)
         if m in mould_sac:
             return mould_sac[m]
+        if not item.get("category_name"):
+            item = dict(item, category_name=categories.category_of(k[0])[1])
         i = bisect.bisect_right(sortkeys, _sort_tuple(item))
         return sacs[0] if i == 0 else sacs[i - 1]
 

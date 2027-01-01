@@ -650,6 +650,14 @@ class App:
         known = getattr(self, "_folder_by_name", {}).get(name)
         if known and os.path.isdir(known):
             return known
+        # Le dossier a pu être renommé depuis le dernier ↻ (« (en cours) », batch.label_folders) :
+        # le numéro du set, lui, ne change pas.
+        num = set_number_of(name)
+        if num:
+            from sortpack.batch import folder_of
+            found = folder_of(num)
+            if found:
+                return found
         return os.path.join(config.CATALOGUAGE_ROOT, name)
 
     def refresh_history(self):
@@ -1410,6 +1418,12 @@ class App:
     def _poll_remote(self):
         """Background heartbeat: process queued phone requests + auto-apply (config-gated),
         then reschedule. Cheap when idle — a tiny JSON read (+ a process check) decides."""
+        try:
+            if not self._remote_busy:          # jamais pendant qu'une passe écrit dedans
+                from sortpack import remote
+                remote.label_folders(log=self.log)
+        except Exception:
+            pass
         try:
             _write_sort_index(build_index())   # keep the phone's set list + flags current
         except Exception:
