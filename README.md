@@ -738,10 +738,40 @@ L'ordre se **choisit avant de trier**, puisque les remarques en dépendent :
 * PC — `py -3 -m sortpack.batch order 3 77263 77059` (les sets non nommés suivent dans
   l'ordre déclaré ; sans liste, affiche l'ordre).
 
-Le registre garde `sort_order` et `pin`. Changer l'ordre **épingle** l'envoi : les boîtes C
-et les Sacs déjà écrits restent, une couleur déjà partie dans son Sac y va directement dans
-les autres sets, et le reste se recalcule dans le nouvel ordre. Rien ne devine l'ordre à
-partir des sacs cochés : il faut des remarques justes avant le premier sac trié.
+Le registre garde `sort_order` et `pin`. Changer l'ordre garde les boîtes C et les Sacs déjà
+écrits, et recalcule le reste dans le nouvel ordre. Rien ne devine l'ordre à partir des sacs
+cochés : il faut des remarques justes avant le premier sac trié. **Dès qu'une liste est
+cochée, l'ordre ne change plus** : `set_sort_order` refuse, et le téléphone affiche pourquoi.
+
+### Le verrou de l'envoi (2026-12-31)
+
+**La première écriture d'un envoi fermé fige ses Sacs et ses boîtes C** (`batch.lock`, le
+`pin` du registre). Avant, seule une liste cochée figeait — or on trie toujours un peu avant
+de cocher. Le 20 décembre, les boîtes du 77263 ont été renumérotées sept fois pendant que le
+77059 se cataloguait ; une semaine plus tard, le 77264 disait « C02 conso » pour des pièces
+rangées en C01. Rejoué dans un faux dossier CFB : jusqu'à 222 lignes changeaient de boîte à
+une passe, 0 maintenant.
+
+* Le verrou n'est posé que si les Sacs sont connus pour tout l'envoi : plan prévisionnel, ou
+  tout catalogué. Le plan se calcule donc aussi quand un set est **en cours** de cataloguage.
+* Il se lève en rouvrant l'envoi, en recalculant le plan prévisionnel, ou par
+  `py -3 -m sortpack.batch unlock 3` — toujours refusé si une liste est cochée.
+* Dans un envoi, une couleur déjà envoyée au Sac par un sac écrit garde les lignes « C » qui
+  le précèdent et son « C → Sac » ; seuls les sacs **d'après** vont directement au Sac. Avant,
+  toutes ses lignes devenaient « Sac », et rien ne disait plus de vider la boîte.
+
+### « (en cours) » dans le nom du dossier (2027-01-01)
+
+Dans un envoi fermé, le dossier du set à trier **maintenant** porte « (en cours) » à la fin de
+son nom : c'est le premier, dans l'ordre de tri, dont tous les sacs ne sont pas cochés. Quand
+son dernier sac est coché, la marque passe au suivant ; tout trié, plus personne ne la porte.
+
+`batch.label_folders` tourne à chaque passe de fond, sur la machine propriétaire. Un set se
+reconnaît à son numéro, jamais à son nom complet, donc rien d'autre ne change. La passe attend
+si une liste du set a été écrite il y a moins de 2 minutes ou si Windows tient le dossier, et
+réessaie ensuite. Une liste restée ouverte dans BrickStore pendant le renommage garde l'ancien
+chemin : la rouvrir depuis le nouveau dossier avant d'enregistrer.
+`config.FOLDER_CURRENT_SUFFIX = ""` arrête les renommages.
 
 ### Quand l'envoi est-il complet ?
 
@@ -893,13 +923,13 @@ les sets présents reçoivent les remarques à la numérotation de l'envoi compl
 
 Deux choses à savoir, parce qu'elles décident de l'ordre des gestes :
 
-- **Dès qu'un set du batch est en cours de tri, le plan est épinglé** (`pin_sacs`), et ce qui
+- **Dès la première écriture d'un envoi fermé, le plan est épinglé** (`pin_sacs`), et ce qui
   est écrit dans les fichiers l'emporte sur le plan prévisionnel. C'est ce qu'on veut au
   ré-apply — quand les sets suivants arrivent, aucune remarque ne doit contredire des pièces
-  déjà en sac — mais ça veut dire qu'un set **déjà remarqué et déjà passé en phase « Trier »
-  garde son ancienne numérotation**. Apply le dit alors noir sur blanc (« N lots gardent le
-  Sac écrit… ») : si rien n'est physiquement en sac, remets la phase en arrière et
-  ré-applique, le plan prévisionnel prendra la main.
+  déjà en sac — mais ça veut dire qu'un set **déjà remarqué garde son ancienne
+  numérotation**. Apply le dit alors noir sur blanc (« N lots gardent le Sac écrit… ») : si
+  rien n'est physiquement en sac, déverrouille (`batch unlock`) et ré-applique, le plan
+  prévisionnel prendra la main.
 - **La Phase B sait maintenant ce qui s'en vient** (`pending_keys`). C'était l'asymétrie du
   plan prévisionnel : Phase A planifiait sur tout l'envoi, Phase B ne voyait que les sacs
   présents. Elle vidait donc sa boîte C au dernier sac du set en main — alors que la même
@@ -1440,8 +1470,8 @@ poll du PC (donc une phase posée depuis le téléphone est rattrapée au passag
    ré-applique sans épingler. C'est le rattrapage d'un plan figé après coup : le Flower Wall
    est passé de 8 Sacs à 25 par cette règle.
 
-**`_ticked` est le seul veto.** L'épinglage ne suit plus la phase mais la preuve physique —
-une liste cochée ou des restants placés. Se fier à la phase reviendrait à refuser d'écrire ce
+**L'épinglage ne suit pas la phase**, mais le verrou de l'envoi (posé par la première
+écriture) et la preuve physique — une liste cochée ou des restants placés (`_ticked`). Se fier à la phase reviendrait à refuser d'écrire ce
 qu'on est justement en train d'écrire.
 
 Et `plan_inputs` calcule le plan prévisionnel **tout seul** quand un set de l'envoi n'a aucune

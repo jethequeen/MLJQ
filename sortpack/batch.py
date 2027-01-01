@@ -289,7 +289,36 @@ def close(name, closed=True):
     if not closed:
         d[name].pop("finished", None)    # rouvrir, c'est annuler le solde : il reprend ses sets
     _write(d)
+    if not closed:
+        unlock(name)                     # sa composition va changer, donc ses Sacs aussi
+        return get(name)
     return d[name]
+
+
+def lock(name):
+    """Fige les Sacs et les boîtes C de l'envoi : ce qui est écrit fait foi.
+
+    Posé par la première écriture (`apply`), sans attendre une liste cochée. On commence
+    toujours à trier AVANT de cocher : l'envoi 3 a vu ses boîtes C renumérotées sept fois en
+    une heure, pendant que le 77059 se cataloguait et que les premiers sacs du 77263 étaient
+    déjà dans les boîtes. Rend True si le verrou vient d'être posé."""
+    d = _read()
+    if d[name].get("pin"):
+        return False
+    d[name]["pin"] = True
+    _write(d)
+    return True
+
+
+def unlock(name):
+    """Lève le verrou — seulement si AUCUNE liste n'est cochée dans l'envoi. Le prochain
+    Apply renumérote alors depuis zéro. Rend True si l'envoi est déverrouillé."""
+    d = _read()
+    if any(_ticked(s) for s in d[name].get("sets", [])):
+        return False
+    if d[name].pop("pin", None) is not None:
+        _write(d)
+    return True
 
 
 def _mark_finished(name):
@@ -463,9 +492,12 @@ def set_sort_order(name, sets, pin=True):
     """Fixe l'ordre de tri de l'envoi (ceux qu'on ne nomme pas suivent, dans l'ordre déclaré).
 
     La passe de fond voit l'ordre changer et ré-annote tout l'envoi dans ce nouvel ordre.
-    `pin=True` épingle en même temps ce qui est déjà écrit : un set commencé sans liste cochée
-    garde ses boîtes et ses Sacs — sans ça, changer l'ordre renumérotait les boîtes C déjà
-    remplies. Rend le nouvel ordre."""
+    `pin=True` épingle en même temps ce qui est déjà écrit dans un envoi fermé : un set
+    commencé sans liste cochée garde ses boîtes et ses Sacs — sans ça, changer l'ordre
+    renumérotait les boîtes C déjà remplies. Rend le nouvel ordre.
+
+    **Refusé dès qu'une liste est cochée.** « conso » et « → Sac » supposent les sets d'avant
+    déjà triés : changer l'ordre au milieu réécrit des lignes qu'on a déjà suivies."""
     data = _read()
     b = data.get(name)
     if b is None:
@@ -475,8 +507,17 @@ def set_sort_order(name, sets, pin=True):
     bad = [s for s in want if s not in known]
     if bad:
         raise ValueError("pas dans l'envoi « %s » : %s" % (name, ", ".join(bad)))
-    b["sort_order"] = list(dict.fromkeys(want))
-    if pin:
+    want = list(dict.fromkeys(want))
+    now = walk_order(name)
+    if want + [s for s in known if s not in want] != now:
+        started = [s for s in now if _ticked(s)]
+        if started:
+            raise RuntimeError(
+                "le tri est commencé (%s) : l'ordre ne change plus, sinon des pièces "
+                "resteraient dans une boîte C que plus rien ne dit de vider. Ordre gardé : %s."
+                % (", ".join(started), " → ".join(now)))
+    b["sort_order"] = want
+    if pin and b.get("closed"):
         b["pin"] = True
     _write(data)
     return walk_order(name)
@@ -608,6 +649,10 @@ def forecast(name, copies=None, save=True, log=print):
         _fc.report(res, log=log)
     if save:
         path = _fc.save(res, forecast_path(name), name=name)
+        # Un recalcul EXPLICITE veut de nouveaux numéros : sans lever le verrou, ceux déjà
+        # écrits l'emporteraient. Refusé tout seul dès qu'une liste est cochée.
+        if not unlock(name) and log:
+            log("• une liste est cochée : les Sacs et les boîtes déjà écrits restent.")
         if log:
             log("rangé dans %s" % path)
     return res
@@ -699,7 +744,9 @@ def _autoforecast(name, log=None):
 
     Le besoin : un set inscrit **sans aucune liste**. Il n'apporte rien à la Phase A, qui
     numéroterait alors les Sacs pour une fraction de l'envoi — 8 Sacs au lieu de 25 dans le
-    cas qui a fait trouver ça. Exiger un clic avant le premier Apply était un piège : on
+    cas qui a fait trouver ça. Même chose pour un set EN COURS de cataloguage : la première
+    écriture fige les Sacs (`lock`), donc ce qui reste à cataloguer doit déjà y avoir sa
+    place. Exiger un clic avant le premier Apply était un piège : on
     appliquait, on obtenait une numérotation trop courte, et rien ne le disait.
 
     Le fichier reste rangé, parce que son rôle n'est pas d'identifier le batch mais de
@@ -713,9 +760,15 @@ def _autoforecast(name, log=None):
                    if not (folder_of(s) and discover_bags(folder_of(s)))]
     except Exception:
         return None
-    if not missing:
-        return None                      # tout est catalogué : la Phase A se suffit
     from . import forecast as _fc
+    if not missing:
+        b = get(name)
+        partiels = [s for s in b.get("sets", []) if not _catalogue_done(folder_of(s))]
+        if (not partiels or not b.get("closed") or b.get("pin")
+                or any(_ticked(s) for s in b["sets"])
+                or not all(_fc.copies_of(s) for s in b["sets"])):
+            return None                  # tout est catalogué : la Phase A se suffit
+        missing = partiels
     sans_achat = [s for s in missing if not _fc.copies_of(s)]
     if sans_achat:
         raise RuntimeError(
@@ -724,7 +777,7 @@ def _autoforecast(name, log=None):
             "l'envoi." % (name, ", ".join(sans_achat),
                           "a" if len(sans_achat) == 1 else "ont"))
     if log:
-        log("Plan prévisionnel calculé automatiquement : %s n'%s pas encore de liste."
+        log("Plan prévisionnel calculé automatiquement : %s n'%s pas fini d'être catalogué."
             % (", ".join(missing), "a" if len(missing) == 1 else "ont"))
     res = forecast(name, log=log or (lambda _m: None))
     data = load_forecast(name)
@@ -808,11 +861,19 @@ def settle_phases(log=None, _applied=None):
         heal = []
         if not waiting:
             try:
-                _fs, layout = plan_inputs(name)
+                fs, layout = plan_inputs(name)
                 if not b.get("pin") and _layout_disagrees(name, layout):
                     heal = [s for s in sets
                             if (state.get(s) or {}).get("status") == config.STATUS_TRIER
                             and not _ticked(s)]
+                elif not b.get("pin") and not is_finished(b):
+                    # Déjà entièrement écrit sans être verrouillé (envoi rouvert puis refermé
+                    # tel quel) : aucun Apply ne repassera pour poser le verrou.
+                    bagged = [f for f in fs if discover_bags(f)]
+                    if (bagged and all(_remote.already_remarked(f) for f in bagged)
+                            and (layout or layout_is_final(name))):
+                        lock(name)
+                        log("Envoi « %s » : déjà annoté → Sacs et boîtes C verrouillés." % name)
             except Exception as e:
                 log("%s : plan indisponible (%s)" % (name, str(e)[:60]))
         todo = waiting or heal
@@ -1103,9 +1164,9 @@ def _report_layout_conflict(p, layout, started, log):
     log("⚠ %d lot(s) gardent le Sac écrit dans leurs fichiers plutôt que celui du plan "
         "prévisionnel — le tri est marqué en cours sur %s, donc rien n'a été renuméroté."
         % (len(clash), ", ".join(started)))
-    log("  Si rien n'est PHYSIQUEMENT en sac : remets la phase de ces sets avant « Trier » "
-        "(clic droit dans la liste) et ré-applique — le plan prévisionnel prendra alors la "
-        "main. Sinon, garde les Sacs écrits : ils correspondent à ce qui est dans les bacs.")
+    log("  Si rien n'est PHYSIQUEMENT en sac : décoche les listes, fais "
+        "« python -m sortpack.batch unlock <envoi> » et ré-applique — le plan prévisionnel "
+        "prendra alors la main. Sinon, garde les Sacs écrits : ils correspondent à ce qui est dans les bacs.")
 
 
 def apply(name, wdb=None, backup=None, log=print):
@@ -1134,14 +1195,14 @@ def apply(name, wdb=None, backup=None, log=print):
     # depuis settle_phases, c'est l'application qui fait passer un set à « Trier », donc se
     # fier à la phase reviendrait à refuser d'écrire ce qu'on est justement en train d'écrire.
     started = [s for s in walk_order(name) if _ticked(s)]
-    # `pin` (registre) : « le tri est engagé » posé à la main, pour un set qu'on a commencé
-    # sans cocher de liste. Même effet qu'une liste cochée : ce qui est écrit fait foi.
+    # `pin` (registre) : le verrou posé par la première écriture (`lock`). Même effet qu'une
+    # liste cochée : ce qui est écrit fait foi.
     pinned = bool(started) or bool(get(name).get("pin"))
     if started:
         log("déjà en sac sur %s — plan épinglé : rien ne bouge."
             % ", ".join(str(s) for s in started))
     elif pinned:
-        log("tri engagé (épinglé à la main) — ce qui est écrit fait foi.")
+        log("envoi verrouillé — les Sacs et les boîtes déjà écrits restent.")
     log("ordre de tri : %s" % " → ".join(walk_order(name)))
 
     if getattr(config, "VERIFY_ON_APPLY", True):
@@ -1197,6 +1258,17 @@ def apply(name, wdb=None, backup=None, log=print):
             mult = 1
         n, _eff, _st = bsx.write_plan(path, p["remarks"][path], multiplier=mult)
         total += n
+
+    # Écrit, donc triable : à partir d'ici plus aucun numéro ne bouge. Seulement si les Sacs
+    # sont connus pour tout l'envoi — plan prévisionnel, ou tout est catalogué. Sinon on
+    # figerait une numérotation trop courte, et le reste s'entasserait dans ces Sacs-là.
+    if get(name).get("closed"):
+        if layout or layout_is_final(name, fs, done):
+            if lock(name):
+                log("envoi verrouillé : les Sacs et les boîtes C ne bougeront plus.")
+        elif not pinned:
+            log("⚠ envoi NON verrouillé : un set n'est pas fini d'être catalogué et le plan "
+                "prévisionnel manque — attends avant de trier.")
 
     # Les sacs sont maintenant à l'échelle physique (×N) ; l'inventaire de restes suit —
     # sauf pendant le cataloguage, où il sert encore de plan de travail (la règle est dans
@@ -1433,6 +1505,91 @@ def auto_apply_all(wdb=None, backup=None, log=print):
     if changed:
         _remote._write_json(BATCH_APPLY_FILE, tracked)
     return done
+
+
+# --- « (en cours) » sur le dossier du set à trier maintenant -------------------
+
+def plain_folder_name(name):
+    """Le nom d'un dossier de set sans la marque « (en cours) »."""
+    mark = (getattr(config, "FOLDER_CURRENT_SUFFIX", "") or "").strip()
+    name = str(name).rstrip()
+    while mark and name.endswith(mark):
+        name = name[:-len(mark)].rstrip()
+    return name
+
+
+def current_set(name, by_set=None):
+    """Le set à trier MAINTENANT : le premier, dans l'ordre de tri, dont tous les sacs ne
+    sont pas cochés. None si l'envoi n'est pas fermé (on ne trie pas encore), s'il est soldé
+    ou si tout est trié. Un set pas encore arrivé compte : c'est lui qu'on attend, on ne
+    saute pas au suivant."""
+    b = get(name)
+    if not b.get("closed") or is_finished(b):
+        return None
+    if by_set is None:
+        by_set = {set_number(f): f for f in iter_set_folders()}
+    for s in walk_order(name):
+        f = by_set.get(s)
+        if f is None or not set_fully_sorted(f):
+            return s
+    return None
+
+
+def label_folders(log=None):
+    """Met « (en cours) » au dossier du set à trier maintenant, l'enlève aux autres. Rend le
+    nombre de dossiers renommés. Appelé à chaque passe de fond, sur la machine propriétaire.
+
+    Sans danger pour le reste : un set se reconnaît au NUMÉRO qui commence son nom
+    (plan.set_number), jamais au nom complet. Trois prudences quand même :
+
+    * registre ou cases illisibles (Drive qui synchronise) : on ne touche à rien, sinon tout
+      paraîtrait « pas trié » et la marque sauterait au premier set ;
+    * un .bsx écrit il y a moins de BATCH_APPLY_QUIET_SECONDS : on repasse plus tard ;
+    * un seul essai (`tries=1`) : dossier tenu par l'explorateur ou Drive, la passe suivante
+      réessaie. Et on enlève AVANT de mettre : jamais deux « (en cours) » dans un envoi."""
+    mark = getattr(config, "FOLDER_CURRENT_SUFFIX", "") or ""
+    if not mark:
+        return 0
+    try:
+        with open(config.SET_STATUS_FILE, "r", encoding="utf-8") as f:
+            if not isinstance(json.load(f), dict):
+                return 0
+    except (OSError, ValueError):
+        return 0
+    registry = all_batches()
+    if not registry:
+        return 0
+    fs = iter_set_folders()
+    by_set = {set_number(f): f for f in fs}
+    current = {by_set.get(current_set(n, by_set)) for n in registry}
+
+    todo = []
+    for f in fs:
+        base = os.path.basename(f)
+        want = plain_folder_name(base) + (mark if f in current else "")
+        if want != base:
+            todo.append((f in current, f, os.path.join(os.path.dirname(f), want)))
+    quiet = getattr(config, "BATCH_APPLY_QUIET_SECONDS", 120)
+    n, held = 0, set()
+    for adding, src, dest in sorted(todo):           # False d'abord : on enlève, puis on met
+        parent = os.path.dirname(src)
+        if adding and parent in held:
+            continue
+        since = _quiet_since([src])
+        if quiet and since is not None and since < quiet:
+            held.add(parent)
+            continue
+        try:
+            _rename(src, dest, tries=1)
+        except RuntimeError as e:
+            held.add(parent)
+            if log:
+                log("⚠ dossier non renommé, on réessaiera : %s" % str(e).splitlines()[0])
+            continue
+        n += 1
+        if log:
+            log("• dossier renommé : %s" % os.path.basename(dest))
+    return n
 
 
 def mark_phase(sets, phase, log=None):
@@ -1765,6 +1922,9 @@ def main():
     cf = sub.add_parser("cfb"); cf.add_argument("name")
     co = sub.add_parser("conso"); co.add_argument("name")
     cl = sub.add_parser("close"); cl.add_argument("name")
+    ul = sub.add_parser("unlock", help="lever le verrou des Sacs et des boîtes C "
+                                       "(refusé si une liste est cochée)")
+    ul.add_argument("name")
     fi = sub.add_parser("finish"); fi.add_argument("name")
     args = ap.parse_args()
 
@@ -1801,7 +1961,10 @@ def main():
         print("batch « %s » créé avec %s" % (args.name, ", ".join(args.sets) or "aucun set"))
     elif args.cmd == "order":
         if args.sets:
-            print("Ordre de tri : " + " → ".join(set_sort_order(args.name, args.sets)))
+            try:
+                print("Ordre de tri : " + " → ".join(set_sort_order(args.name, args.sets)))
+            except (RuntimeError, ValueError) as e:
+                print("⚠ %s" % e)
         else:
             print("Ordre de tri : " + " → ".join(walk_order(args.name)))
     elif args.cmd == "add":
@@ -1850,6 +2013,9 @@ def main():
         finish(args.name)
     elif args.cmd == "close":
         close(args.name); print("fermé")
+    elif args.cmd == "unlock":
+        print("déverrouillé : le prochain Apply renumérote depuis zéro." if unlock(args.name)
+              else "⚠ refusé : une liste est cochée dans cet envoi.")
 
 
 if __name__ == "__main__":
